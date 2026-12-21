@@ -1,6 +1,74 @@
-# Bili AI 总结助手 v0.3.12（Edge 浏览器扩展）
+<p align="center">
+  <img src="./docs/images/banner-hero.png" alt="Bili AI 总结助手 Banner" width="100%" />
+</p>
 
-在哔哩哔哩视频与番剧 / 纪录片播放页一键调用自定义 AI 模型做总结、逐秒深度笔记、课程总结（实验）、弹幕高能曲线分析、多轮追问、思维导图、截图笔记、AI 总结分享海报、双语字幕 / `.srt` 导出、跨视频知识库收藏、多视频横向对比，以及免外部脚本的浏览器内语音转写（模型权重按需下载，缓存后可断网离线运行）。v0.3.2 将总结方式收拢为「正常刷视频 / 学习」两大场景；v0.3.4 移除了实验性蓝色入口，只保留粉色「AI 总结」；v0.3.6–v0.3.8 将学习模式 · 标准模式重做为 AI 生成的「课程总结」全功能模板（不读取官方笔记数据）；v0.3.9–v0.3.11 陆续补齐自动视频画面配图、Shadow DOM KaTeX 数学字体修复与默认打开模式跨标签实时同步；v0.3.12 全面升级为**离屏 720P/1080P 原画高清自动选帧（零打断主播放器 + 板书可读性评分避开空白/遮挡/擦黑板）+ 图文锚点精准对齐 + 官方课程总结同款视觉版式（`① 板书1` 蓝色虚线框、`⚑ MM:SS` 小旗锚点、通透无框章节流）**。基于 **TypeScript + Vite + Manifest V3** 构建，原生面向 Microsoft Edge（兼容所有 Chromium 内核浏览器）。
+<h1 align="center">Bili AI 总结助手（v0.3.12）</h1>
+
+<p align="center">
+  <strong>把 B 站长视频变成可跳转、可编辑、带高清板书与数学公式的深度学习笔记</strong><br/>
+  <sub>Manifest V3 · TypeScript + Vite · Shadow DOM 隔离 · 零中转隐私安全（BYOK）· 适配 Microsoft Edge / Chromium</sub>
+</p>
+
+<p align="center">
+  <a href="#实机界面预览">实机预览</a> ·
+  <a href="#工作原理与最小权限架构">工作原理</a> ·
+  <a href="#全套核心能力">核心能力</a> ·
+  <a href="#在-edge-中加载--更新">本地安装</a> ·
+  <a href="https://bili-ai-summary-privacy.vitalos-hut.workers.dev/">隐私政策</a>
+</p>
+
+---
+
+在哔哩哔哩视频与番剧 / 纪录片播放页一键调用自定义 AI 模型做总结、逐秒深度笔记、课程总结（学习模式）、弹幕高能曲线分析、多轮图文追问、思维导图、截图笔记与编辑器、1080×1440 AI 总结分享海报、双语字幕 / `.srt` 导出、跨视频知识库收藏、多视频横向对比，以及免外部脚本的浏览器内语音转写（模型权重按需下载，缓存后可断网离线运行）。
+
+- **独立非官方扩展**：不内置共享 API Key、不运营开发者中转服务器，所有配置与笔记均保存在本机浏览器。
+- **双场景隔离**：日常刷视频提供标准 / 深度 / 省流 / 自定义模板，学习场景提供官方同款图文板书「课程总结」全功能模板，支持大纲侧耳、1280P 离屏高清选帧、KaTeX 公式、章节编辑与复习卡。
+
+---
+
+## 实机界面预览
+
+### 1. 学习模式 · 课程总结（浅色 / 暗色一键切换 + 左侧大纲侧耳 + 1280P 原画板书）
+
+<table>
+  <tr>
+    <td width="50%" align="center">
+      <img src="./docs/images/classroom-light.jpg" alt="学习模式浅色实机截图" /><br/>
+      <sub><b>浅色模式</b>：独立章节卡片、悬浮大纲侧耳、「跟随播放 / 收起全部」胶囊与高清板书</sub>
+    </td>
+    <td width="50%" align="center">
+      <img src="./docs/images/classroom-dark.jpg" alt="学习模式暗色实机截图" /><br/>
+      <sub><b>暗色模式</b>：底栏右侧一键切换暗色/白色背景并持久化，护眼高对比</sub>
+    </td>
+  </tr>
+</table>
+
+### 2. 高清数学板书、标准总结与设置向导
+
+<table>
+  <tr>
+    <td width="33.3%" align="center">
+      <img src="./docs/images/classroom-formula-hd.png" alt="KaTeX 数学公式与高清板书对齐" /><br/>
+      <sub><b>KaTeX 公式 + 高清板书对齐</b>：手写板书与数学公式清晰锐利，时间轴精准跳转</sub>
+    </td>
+    <td width="33.3%" align="center">
+      <img src="./docs/images/summary-standard.png" alt="标准总结模式实机截图" /><br/>
+      <sub><b>标准总结 + 多轮追问</b>：自动合并时间戳、支持自由编辑、附带图片追问与导图</sub>
+    </td>
+    <td width="33.3%" align="center">
+      <img src="./docs/images/settings-wizard.png" alt="扩展设置与模型配置向导" /><br/>
+      <sub><b>多模型预设 + 按需授权</b>：支持 DeepSeek / 千问 / 智谱 / Gemini / 本地 Ollama 等</sub>
+    </td>
+  </tr>
+</table>
+
+---
+
+## 工作原理与最小权限架构
+
+<p align="center">
+  <img src="./docs/images/architecture-overview.png" alt="工作原理与最小权限架构图" width="100%" />
+</p>
 
 ## 全套核心能力
 
@@ -75,9 +143,13 @@
 - 权限可以在 `edge://extensions/` → 本扩展「详细信息」→「站点访问」中随时撤销或改为按点击授权。
 - 模型 API Key 仍保存在本机 `chrome.storage.local`，不会上传到扩展作者；请勿在公用电脑上保存密钥。导出备份时勾选“包含密钥”会导出明文 Key，请妥善保管。
 
-## 隐私政策
+## 上架材料
 
-- [查看扩展隐私政策](store-listing/PRIVACY_POLICY.md)
+- [Microsoft Edge 扩展商店发布全流程指南](store-listing/EDGE_PUBLISH_GUIDE.md)
+- [商店提交速查清单](store-listing/UPLOAD_CHECKLIST.md)
+- [商店文案与隐私披露](store-listing/STORE_LISTING.md)
+- [隐私政策](store-listing/PRIVACY_POLICY.md)
+- [审核说明与测试指引](store-listing/REVIEW_NOTES.md)
 
 ## 开发命令
 
