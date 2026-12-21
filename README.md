@@ -153,14 +153,19 @@
 
 ## 在 Edge 中加载 / 更新
 
-### 方式一：下载 Release 成品包（推荐普通用户，免 Node.js 环境）
+### 方式一：Microsoft Edge 外接程序商店安装（优先推荐，一键安装 & 自动更新）
 
-1. 前往本仓库右侧 [Releases](https://github.com/zhhz91/bili-ai-summary/releases) 页面，下载最新发布的 `bili-ai-summary-v0.3.12-edge.zip` 并**解压为一个本地文件夹**（待 Microsoft Edge 外接程序商店审核通过后，亦可直接在商店一键安装）。
+1. 在 Edge 浏览器右上角点击 **扩展图标 →「打开 Microsoft Edge 外接程序」**（或访问 [Microsoft Edge Add-ons](https://microsoftedge.microsoft.com/addons/)），搜索 **`Bili AI 总结助手`** 并点击 **「获取」** 即可安装（注：`v0.3.12` 已提交商店审核，若暂未搜到可先使用下方方式二）。
+2. 通过官方商店安装**无需开启开发人员模式**，后续发布新版时 Edge 会自动静默更新，日常使用最安全省心。
+
+### 方式二：下载 Release 成品包（商店过审前 / 离线手动安装，免 Node.js 环境）
+
+1. 前往本仓库右侧 [Releases](https://github.com/zhhz91/bili-ai-summary/releases) 页面，下载最新发布的 `bili-ai-summary-v0.3.12-edge.zip` 并**解压为一个本地文件夹**。
 2. 打开 `edge://extensions/`，开启左下角 **「开发人员模式」**。
 3. 点击 **「加载解压缩的扩展」**，选择刚刚解压出来的文件夹（内含 `manifest.json`）。
 4. 更新版本时，下载新版 ZIP 覆盖解压目录后，在扩展卡片点击 **「重新加载」** 并刷新已打开的 B 站标签页即可生效。
 
-### 方式二：从源码构建（适合开发者）
+### 方式三：从源码构建（适合开发者）
 
 1. 克隆仓库并在项目根目录执行 `npm install && npm run build`，生成 `dist/` 构建产物目录。
 2. 打开 `edge://extensions/`，开启 **「开发人员模式」**，点击 **「加载解压缩的扩展」** 并选择 `bili-ai-summary/dist`。
