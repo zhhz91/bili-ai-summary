@@ -148,14 +148,23 @@
     - **标准 LaTeX 数学字体排印与导数撇号修复（v0.3.10）**：将 KaTeX 内置的 20 个 `.woff2` `@font-face` 纯字体声明单次注入宿主文档 `<head>`（不含任何页面选择器，零污染），同时把排版规则隔离在 ShadowRoot 内，解决 Chromium 忽略 Shadow DOM 内 `@font-face` 导致公式退化为系统无衬线字体及 `f'(x_0)` 导数撇号几乎隐身的问题；并自动规整模型偶发输出的 Unicode/中文单引号导数（如 `f′(x_0)`、`f’(x_0)`）为标准 TeX 上标导数。
     - **官方同款全套本地交互（v0.3.8 ~ v0.3.9）**：点击章节标题栏任意区域即可展开/收起，点击时间胶囊精准跳秒；支持**编辑章节**（重命名、一/二级切换、时间范围、追加带 `**加粗**` / `$公式$` / `[MM:SS]` 的笔记）、**＋ 新建二级子章节**、**两段确认删除章节**、**☆ 收藏本课**、**☆ 一键加入/取消复习卡**（与跨视频知识库实时双向同步）、点击任意截图弹出放大灯箱与直连内置图片编辑器裁剪标注；支持**「跟随播放」自动滚动**、当前章节蓝色动态音浪、**进度条金色章节点与抽屉双向定位**、**板书悬停 ↔ 截图标注框双向高亮**，并完整打通追问、导图、复制、带图 `.md` 导出与分享海报。
     - 内容全部由你配置的模型生成，不读取、不镜像 B 站官方笔记数据；解析层严格区分未受信任的 AI 原始输出与本地已保存历史，兼容回看 v0.3.6 之前保存的旧版 Markdown 课堂历史。
-    - 验证（v0.3.12 最终自查包）：`npm run typecheck` 通过；`npm run build` 成功（`dist/content.js` **1,125.92 kB**，`dist/background.js` **190.80 kB**，manifest 版本 `0.3.12`）；`ui-chrome-autohide.probe.mjs` **55/55**、`test:classroom` 双轮 **7/7** 与底栏「暗色 / 白色」背景切换实机持久化/单行排版截图核验全部一次通过（本轮在底栏右侧新增常驻 `暗色 / 白色` 背景切换胶囊，实时写入 `theme` 设置并跨标签同步，同时微调底栏间距保障默认 `440px` 宽下 7 颗按钮单行对齐；Vitest **38 个测试文件 / 423 个用例**、`test:permissions`、`test:endpoint-guard` 及 `BV1CAxaeHEeH?p=45` 历史旧预览图自动升级验收于前序同版代码通过，`test:settings` 8/8、单入口探针与抽屉交互 33/33 于前序构建通过）；最终发布包 `release/bili-ai-summary-v0.3.12-edge.zip`（**29,123,751 字节 / 27.77 MiB**，45 文件，无 `_metadata`，SHA-256 `663748d32fbbe14dd269dff47d603c499630afd325046d78ec33318ba5116d52`）。
+    - 验证（v0.3.12 最终自查包）：`npm run typecheck`、`npm run build`、`npm run test:ocr`（`OCR_PASS`）于最终打包构建通过；`ui-chrome-autohide.probe.mjs` **55/55**、`test:classroom` 双轮 **7/7** 与底栏「暗色 / 白色」背景切换实机核验于 `scripts/build.mjs` / `src/offscreen/ocr.ts` 去除嵌套 `.traineddata.gz` 压缩前同功能版本通过；Vitest **38 个测试文件 / 423 个用例**、`test:permissions`、`test:endpoint-guard` 及 `BV1CAxaeHEeH?p=45` 历史旧预览图自动升级验收于前序同版代码通过；最终发布包 `release/bili-ai-summary-v0.3.12-edge.zip`（**29,132,915 字节 / 27.78 MiB**，45 文件，POSIX `/` 路径，无嵌套压缩包，SHA-256 `46E219F2F40164FDDEC68108E57A45DBAA9EC4EE3D9404B6302C9BD50F05F1C3`）。
 
 
 ## 在 Edge 中加载 / 更新
 
-1. 打开 `edge://extensions/`，开启 **开发人员模式**。
-2. 首次加载点击 **「加载解压缩的扩展」**，选择 `bili-ai-summary/dist`。
-3. 若已加载旧版，在扩展卡片点击 **「重新加载」**，然后刷新已打开的 B 站标签页即可生效。
+### 方式一：下载 Release 成品包（推荐普通用户，免 Node.js 环境）
+
+1. 前往本仓库右侧 [Releases](https://github.com/zhhz91/bili-ai-summary/releases) 页面，下载最新发布的 `bili-ai-summary-v0.3.12-edge.zip` 并**解压为一个本地文件夹**（待 Microsoft Edge 外接程序商店审核通过后，亦可直接在商店一键安装）。
+2. 打开 `edge://extensions/`，开启左下角 **「开发人员模式」**。
+3. 点击 **「加载解压缩的扩展」**，选择刚刚解压出来的文件夹（内含 `manifest.json`）。
+4. 更新版本时，下载新版 ZIP 覆盖解压目录后，在扩展卡片点击 **「重新加载」** 并刷新已打开的 B 站标签页即可生效。
+
+### 方式二：从源码构建（适合开发者）
+
+1. 克隆仓库并在项目根目录执行 `npm install && npm run build`，生成 `dist/` 构建产物目录。
+2. 打开 `edge://extensions/`，开启 **「开发人员模式」**，点击 **「加载解压缩的扩展」** 并选择 `bili-ai-summary/dist`。
+3. 修改代码重新执行 `npm run build` 后，在扩展卡片点击 **「重新加载」** 并刷新 B 站标签页即可生效。
 
 ## 权限说明（最小权限）
 
