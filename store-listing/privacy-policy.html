@@ -1,0 +1,88 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Bili AI 总结助手 · 隐私政策</title>
+  <style>
+    :root { color-scheme: light; --ink:#17202a; --muted:#5c6673; --line:#e3e7ec; --accent:#4457d7; --paper:#fff; --bg:#f4f6fa; }
+    * { box-sizing:border-box; }
+    body { margin:0; background:var(--bg); color:var(--ink); font:16px/1.8 -apple-system,BlinkMacSystemFont,"Segoe UI","Microsoft YaHei","PingFang SC",sans-serif; }
+    main { max-width:840px; margin:0 auto; padding:44px 20px 72px; }
+    header { padding:34px 38px; background:#17202a; color:#fff; border-radius:20px; }
+    .eyebrow { margin:0 0 8px; color:#aeb9ff; font-size:13px; font-weight:700; letter-spacing:.12em; text-transform:uppercase; }
+    h1 { margin:0; font-size:clamp(26px,4vw,38px); line-height:1.3; letter-spacing:-.02em; }
+    .meta { margin:12px 0 0; color:#c8d0da; font-size:14px; }
+    article { margin-top:20px; padding:10px 38px 24px; background:var(--paper); border:1px solid var(--line); border-radius:20px; }
+    h2 { margin:30px 0 10px; font-size:20px; line-height:1.45; }
+    p, li { color:#2a3542; }
+    ul { padding-left:1.25em; }
+    li { margin:7px 0; }
+    code { padding:2px 5px; border-radius:5px; background:#f0f2f7; font:13px/1.5 ui-monospace,Consolas,monospace; overflow-wrap:anywhere; }
+    a { color:var(--accent); }
+    .note { margin:22px 0 0; padding:14px 18px; background:#f4f6ff; border-left:3px solid var(--accent); border-radius:0 10px 10px 0; color:#333d63; }
+    footer { margin:22px 10px 0; color:var(--muted); font-size:13px; text-align:center; }
+    @media (max-width:600px) { main { padding:24px 14px 48px; } header,article { padding-left:22px; padding-right:22px; border-radius:16px; } }
+  </style>
+</head>
+<body>
+  <main>
+    <header>
+      <p class="eyebrow">Privacy Policy</p>
+      <h1>Bili AI 总结助手隐私政策</h1>
+<p class="meta">生效日期：2026 年 12 月 20 日 · 适用版本：0.3.12 及后续更新（除非另有说明）</p>
+    </header>
+    <article>
+      <p>本扩展由 <strong>火种</strong>（以下称“我们”）开发和提供。我们是独立的第三方，与哔哩哔哩、Microsoft 或任何模型服务商无隶属、赞助或授权关系。本政策说明扩展如何处理信息。</p>
+
+      <h2>一、我们不做什么</h2>
+      <ul>
+        <li>我们不运营开发者中转服务器，不收集、出售、出租或共享你的个人数据用于广告、画像或信贷。</li>
+        <li>扩展不包含广告 SDK、第三方统计或遥测，不会把本地历史、笔记、截图或密钥上传给我们。</li>
+        <li>我们不购买或出售模型 API Key，也不绕过任何网站的登录、会员或访问控制。</li>
+      </ul>
+
+      <h2>二、在设备本地处理的信息</h2>
+      <p>以下信息默认只保存在你的浏览器扩展存储（<code>chrome.storage.local</code>）或 IndexedDB，直到你在扩展界面删除、清除扩展数据或卸载：</p>
+      <ul>
+        <li>模型与语音接口配置：服务地址、模型名称、API Key、输出预算、自动续写偏好、总结偏好、主题等。</li>
+        <li>使用内容：已生成的总结/笔记历史、收藏、错题本、截图复习卡及本地令牌用量估算。</li>
+        <li>可选本地 Whisper 模型缓存：仅在你主动下载时保存，可能占用约 40 MB–724 MB。</li>
+        <li>课程总结本地高清板书截帧：在学习模式 · 标准模式下，扩展优先在浏览器本地通过已授权的哔哩哔哩视频流（或官方关键帧雪碧图）离屏截取当前视频的关键板书画面并在本地评分与展示，不上传到开发者服务器，也不会将视频画面发往第三方文字模型。</li>
+        <li>可选画面文字证据：仅当你在设置中主动开启，并在课堂笔记、学习提纲或行动清单中使用时，扩展才会向哔哩哔哩获取当前视频的官方关键帧雪碧图（最多 6 个等距画面），在浏览器本地用随扩展打包的 Tesseract.js 与中英文模型数据识别文字；关键帧与 OCR 中间结果不上传到开发者服务器，识别文字、时间点及字面旁证标记随本次总结上下文处理。</li>
+      </ul>
+      <p>访问哔哩哔哩页面及公开接口，是为了在你打开视频时获取当前视频的标题、简介、字幕、分P信息、评论等，并将结果显示给你。扩展不读取你的账号密码或浏览器 Cookie 值；请求可能使用浏览器对该站点既有的登录状态，这是浏览器网络请求的正常行为。</p>
+
+      <h2>三、向第三方传输</h2>
+      <p>只有在你主动使用对应功能并配置第三方服务时，扩展才会将完成该请求所必需的数据直接发送给你选择的端点：</p>
+      <ul>
+        <li><strong>总结、课堂笔记、追问等：</strong>向你的 OpenAI 兼容模型服务发送提示词、当前视频标题/简介/字幕摘录、你选定的历史材料或你的问题；若你主动开启可选的画面文字证据，还会发送本机 OCR 得到的文字、时间点与置信度/旁证标记（不发送关键帧原图）。结果返回扩展界面。</li>
+        <li><strong>云端语音转写：</strong>将当前视频所需音频或 VAD 切分片段发送到你配置的语音识别接口。</li>
+        <li><strong>本地 Whisper：</strong>音频与推理在本机浏览器内处理；首次下载模型时访问 Hugging Face 官方源或 hf-mirror.com 及其 CDN，获取模型权重与配置数据。</li>
+        <li><strong>哔哩哔哩音视频 CDN：</strong>为转写获取当前视频音轨，仅请求相应媒体资源。</li>
+        <li><strong>外部链接：</strong>若你点击服务商申请/帮助链接，将在新标签页打开该网站，受其条款与隐私政策约束。</li>
+      </ul>
+      <p>第三方服务的处理行为由其各自隐私政策决定。我们无法控制第三方的保存期限、跨境传输或二次使用；请勿向不受信任的接口提交商业秘密、未公开个人信息或其他敏感内容。若使用第三方中转站，请自行核实其可信度。</p>
+
+      <h2>四、权限与用途</h2>
+      <ul>
+        <li><code>storage</code> / <code>unlimitedStorage</code>：局部保存设置、历史和较大的截图/模型缓存。</li>
+        <li><code>offscreen</code>：在本机运行可选 Whisper 离线推理与可选 Tesseract.js 中英文离线 OCR；不用于广告、跟踪或画像。</li>
+        <li><code>declarativeNetRequestWithHostAccess</code>：仅为访问哔哩哔哩音视频 CDN 的请求设置该站自身所需的 Referer，用于获取当前视频的音轨。</li>
+        <li>常驻站点权限仅用于哔哩哔哩及音视频 CDN 上显示助手与读取当前视频材料。</li>
+        <li>可选主机权限在你的点击操作内按实际域名申请：云端模型/ASR 仅接受 HTTPS；明文 HTTP 仅限 <code>localhost</code> / <code>127.0.0.1</code> 供本机调试。可随时在浏览器扩展设置中撤销。</li>
+      </ul>
+
+      <h2>五、安全与保留</h2>
+      <p>配置和 API Key 不加密地保存在你的本机浏览器存储中；能访问你浏览器用户目录的设备或人员可能读取。请在受信任设备使用，不要导出含密钥的备份到公共位置。本地数据由你控制保留时间，可删除历史/截图、清理扩展站点数据或卸载扩展；清除数据后可能不可恢复，请先自行导出所需备份。云端传输使用 HTTPS，扩展不会把非回环明文 HTTP 接口用于真实模型或语音请求。</p>
+
+      <h2>六、儿童</h2>
+      <p>本扩展不是针对未满 16 周岁儿童设计，也不会有意收集其个人数据。若未成年人使用，应由监护人指导并避免提交个人敏感信息。</p>
+
+      <h2>七、政策更新与联系</h2>
+      <p>我们可能因功能或法规变化更新本政策，更新版本将修改本页生效日期。若对本政策或数据处理有疑问，请通过 <a href="mailto:huozhongzh@qq.com">huozhongzh@qq.com</a> 联系 火种。</p>
+    </article>
+    <footer>独立非官方扩展 · 本页不加载任何外部脚本、字体、统计工具或 Cookie。</footer>
+  </main>
+</body>
+</html>

@@ -1,0 +1,38 @@
+{
+  "name": "bili-ai-summary",
+  "version": "0.3.12",
+  "private": true,
+  "type": "module",
+  "description": "Edge / Chromium 浏览器扩展：在哔哩哔哩视频页一键调用自定义 AI 模型总结视频内容",
+  "scripts": {
+    "dev": "node scripts/build.mjs --watch",
+    "build": "node scripts/generate-icons.mjs && node scripts/build.mjs",
+    "icons": "node scripts/generate-icons.mjs",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run",
+    "test:classroom": "node scripts/verify-classroom-browser.mjs && node scripts/verify-classroom-browser.mjs --transcript",
+    "test:permissions": "node scripts/verify-permissions.mjs",
+    "test:endpoint-guard": "node scripts/verify-endpoint-guard.mjs",
+    "test:poster": "node scripts/verify-poster-browser.mjs",
+    "test:ocr": "node scripts/probe-ocr-runtime.mjs",
+    "test:settings": "node scripts/verify-v030-browser.mjs",
+    "test:v030": "node scripts/probe-ocr-runtime.mjs && node scripts/verify-v030-browser.mjs",
+    "test:e2e": "node scripts/verify-bili-header.mjs"
+  },
+  "devDependencies": {
+    "@types/chrome": "^0.0.295",
+    "@types/node": "^22.10.0",
+    "fake-indexeddb": "^6.2.4",
+    "playwright-core": "^1.66.0",
+    "typescript": "^5.7.3",
+    "vite": "^6.1.0",
+    "vitest": "^3.0.5"
+  },
+  "dependencies": {
+    "@huggingface/transformers": "^4.3.2",
+    "@tesseract.js-data/chi_sim": "1.0.0",
+    "@tesseract.js-data/eng": "1.0.0",
+    "katex": "^0.16.22",
+    "tesseract.js": "7.0.0"
+  }
+}
