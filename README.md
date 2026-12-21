@@ -143,14 +143,6 @@
 - 权限可以在 `edge://extensions/` → 本扩展「详细信息」→「站点访问」中随时撤销或改为按点击授权。
 - 模型 API Key 仍保存在本机 `chrome.storage.local`，不会上传到扩展作者；请勿在公用电脑上保存密钥。导出备份时勾选“包含密钥”会导出明文 Key，请妥善保管。
 
-## 上架材料
-
-- [Microsoft Edge 扩展商店发布全流程指南](store-listing/EDGE_PUBLISH_GUIDE.md)
-- [商店提交速查清单](store-listing/UPLOAD_CHECKLIST.md)
-- [商店文案与隐私披露](store-listing/STORE_LISTING.md)
-- [隐私政策](store-listing/PRIVACY_POLICY.md)
-- [审核说明与测试指引](store-listing/REVIEW_NOTES.md)
-
 ## 开发命令
 
 - `npm run build`：生成图标、打包前端 / 后台 / Offscreen 与去重 ONNX Runtime WASM 产物至 `dist/`
