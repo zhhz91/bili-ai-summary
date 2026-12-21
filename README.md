@@ -52,8 +52,8 @@
       <sub><b>KaTeX 公式 + 高清板书对齐</b>：手写板书与数学公式清晰锐利，时间轴精准跳转</sub>
     </td>
     <td width="33.3%" align="center">
-      <img src="./docs/images/summary-standard.png" alt="标准总结模式实机截图" /><br/>
-      <sub><b>标准总结 + 多轮追问</b>：自动合并时间戳、支持自由编辑、附带图片追问与导图</sub>
+      <img src="./docs/images/summary-standard.jpg" alt="标准总结模式实机截图" /><br/>
+      <sub><b>标准总结 + 弹幕高能 + 目录侧耳</b>：绘制弹幕热度曲线，支持自由编辑、附带图片追问与导图</sub>
     </td>
     <td width="33.3%" align="center">
       <img src="./docs/images/settings-wizard.png" alt="扩展设置与模型配置向导" /><br/>
