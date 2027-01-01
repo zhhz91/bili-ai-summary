@@ -43,7 +43,7 @@ export function buildClassroomPrompt({
   }
 
   const evidence = hasVisualEvidence
-    ? '材料末尾还附带若干关键帧的本机 OCR 文字（标有「字幕旁证 / 评论旁证 / 仅画面 OCR」）：OCR 可能有错字或公式误识别，只有与字幕或评论相互印证时才可当作较高置信依据并标注〔画面 MM:SS〕；如有实质核对发现，可在 sections 末尾增加一个 level=1、title 为「画面文字核对（本地 OCR）」的 JSON section 归纳（3-5 条），切勿在 JSON 外写 Markdown 标题。'
+    ? '材料末尾还附带若干关键帧的本机 OCR 文字（标有「字幕旁证 / 评论旁证 / 仅画面 OCR」）：OCR 可能有错字或公式误识别，只有与字幕或评论相互印证时才可当作较高置信依据并标注〔画面 MM:SS〕；如有实质核对发现，可在 sections 末尾增加一个 level=1、title 为「画面文字核对（本地 OCR）」的 JSON section 归纳（3-5 条），并省略该 section 的 time 字段（严禁填写 00:00 或整片时长），切勿在 JSON 外写 Markdown 标题。'
     : '你拿到的是字幕与视频元数据（未直接看到像素画面），不要臆测未出现的视觉细节或伪造图片 URL；但请按官方「课程总结」的图文板书结构，为每个核心知识点/板书在正上方输出仅含 timestampMs 与 alt 的 video_frame 块，由扩展后台自动抽取对应完成时刻的高清板书原画。';
 
   const timestamp = hasTimestamps
@@ -53,7 +53,7 @@ export function buildClassroomPrompt({
   const optionalJsonSections: string[] = [];
   if (hasCommentsCrossCheck) {
     optionalJsonSections.push(
-      '- 评论区交叉核验：已附上高赞热门评论与置顶区。若发现网友指出的口误纠偏、版本过时提醒或课代表补充干货/资源，请在 sections 末尾追加一个 level=1、title 为「评论区勘误 / 课代表补充」的 JSON section（内容写入 blocks 的 paragraph，并标明来自评论区，切勿写成老师原话）；若评论区只是水评/玩梗则直接省略。'
+      '- 评论区交叉核验：已附上高赞热门评论与置顶区。若发现网友指出的口误纠偏、版本过时提醒或课代表补充干货/资源，请在 sections 末尾追加一个 level=1、title 为「评论区勘误 / 课代表补充」的 JSON section（内容写入 blocks 的 paragraph，并标明来自评论区，切勿写成老师原话），且必须省略该 section 的 time 字段（评论区勘误不对应单一正片时间段，严禁填写 00:00 或整片时长）；若评论区只是水评/玩梗则直接省略。'
     );
   }
   if (detectSponsor) {
@@ -98,7 +98,7 @@ export function buildClassroomPrompt({
 
 【字段规则】
 - 顶层只有 title 和 sections。title 为字符串。sections 必须是非空数组，按讲课顺序排列：先列 level 1 的大章节（3-8 个），需要时在其后插入 level 2 的子章节，最多 24 个 section。level 只能填 1 或 2（缺省视为 1）。section.title 简洁直观，不要重复自带「1. 」「2. 」等序号（面板会自动编号）；若标题包含数学公式，请用 $...$ 标准 LaTeX 包裹（如「证明 $\\int_0^{\\pi} x f(\\sin x)\\,dx = \\frac{\\pi}{2}\\int_0^{\\pi} f(\\sin x)\\,dx$」），严禁直接写出裸露的 ∫_0^{nπ}、√(...) 等未包裹代码。
-- 每个 section 有 title、time、level、blocks。time 为 {"start":"MM:SS","end":"MM:SS"} 或 {"start":"H:MM:SS","end":"H:MM:SS"}，必须来自字幕真实时间；${timestamp}
+- 每个正片教学 section 有 title、time、level、blocks（非正片时间线附录如「评论区勘误 / 课代表补充」「画面文字核对（本地 OCR）」省略 time 字段，禁止填写 00:00 或整片时长）。time 为 {"start":"MM:SS","end":"MM:SS"} 或 {"start":"H:MM:SS","end":"H:MM:SS"}，必须来自字幕真实时间；${timestamp}
 - ${evidence}
 - blocks 是数组，块类型只允许：video_frame、paragraph、board。
 - paragraph 的 children 只允许：{"type":"text","text":"…","bold":true}（不要写 HTML 标签）、{"type":"inline_math","latex":"…"}、{"type":"display_math","latex":"…"}、{"type":"time","text":"02:38","seconds":158}。LaTeX 必须是不带 $ 的纯公式。time 的 seconds 必须等于 text 的秒数。

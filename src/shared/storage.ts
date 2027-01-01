@@ -1,5 +1,6 @@
 import { stripCourseNoteEmbeddedImages } from './course-note-model';
 import {
+  DEFAULT_CUSTOM_PROMPT,
   LOCAL_WHISPER_MODELS,
   createDefaultAsrConfig,
   createDefaultProfile,
@@ -7,10 +8,12 @@ import {
   getDefaultSummaryModeForGroup,
   getSummaryModeGroupForMode,
   isSummaryModeInGroup,
-  normalizeCustomPromptPresetId
+  normalizeCustomPromptPresetId,
+  normalizeCustomTemplates
 } from './presets';
 import type {
   AsrConfig,
+  CustomPromptTemplate,
   ExtensionSettings,
   ModelProfile,
   ProviderPresetId,
@@ -165,7 +168,7 @@ export function normalizeHistoryEntry(raw: unknown): SummaryHistoryEntry | null 
     url,
     mode,
     ...(modeGroup ? { modeGroup } : {}),
-    ...(raw.mode === 'custom'
+    ...(raw.mode === 'custom' && normalizeCustomPromptPresetId(raw.customPromptPresetId)
       ? { customPromptPresetId: normalizeCustomPromptPresetId(raw.customPromptPresetId) }
       : {}),
     modelLabel: raw.modelLabel as string,
@@ -392,13 +395,41 @@ export function normalizeSettings(raw: unknown): ExtensionSettings {
     ? selectedMode
     : getDefaultSummaryModeForGroup(selectedGroup);
 
+  const legacyCustomPrompt = typeof data.customPrompt === 'string' ? data.customPrompt : '';
+  let customTemplates: CustomPromptTemplate[];
+  if (Array.isArray(data.customTemplates)) {
+    customTemplates = normalizeCustomTemplates(data.customTemplates);
+  } else if (legacyCustomPrompt.trim() && legacyCustomPrompt.trim() !== DEFAULT_CUSTOM_PROMPT.trim()) {
+    // 升级迁移：保留旧版用户手写过的自定义提示词作为首个自定义模板；未改过的旧默认值不强加。
+    customTemplates = [
+      {
+        id: 'legacy-mine',
+        label: '我的提示词',
+        shortDesc: '从旧版自定义提示词自动迁移',
+        prompt: legacyCustomPrompt.trim().slice(0, 8000),
+        createdAt: 0,
+        updatedAt: 0
+      }
+    ];
+  } else {
+    customTemplates = [];
+  }
+  const requestedPresetId = normalizeCustomPromptPresetId(data.customPromptPresetId);
+  const customPromptPresetId =
+    customTemplates.length > 0
+      ? customTemplates.some((tpl) => tpl.id === requestedPresetId)
+        ? requestedPresetId
+        : customTemplates[0].id
+      : '';
+
   return {
     activeProfileId: activeExists && data.activeProfileId ? data.activeProfileId : profiles[0].id,
     profiles,
     defaultMode,
     defaultModeGroup: selectedGroup,
-    customPrompt: typeof data.customPrompt === 'string' ? data.customPrompt : fallback.customPrompt,
-    customPromptPresetId: normalizeCustomPromptPresetId(data.customPromptPresetId),
+    customPrompt: legacyCustomPrompt,
+    customTemplates,
+    customPromptPresetId,
     autoFallbackWithoutSubtitle: Boolean(data.autoFallbackWithoutSubtitle),
     maxContentChars:
       typeof data.maxContentChars === 'number' && Number.isFinite(data.maxContentChars)
@@ -429,6 +460,18 @@ export function normalizeSettings(raw: unknown): ExtensionSettings {
       typeof data.enableBrowsePreview === 'boolean'
         ? data.enableBrowsePreview
         : fallback.enableBrowsePreview,
+    enableFloatingChat:
+      typeof data.enableFloatingChat === 'boolean'
+        ? data.enableFloatingChat
+        : fallback.enableFloatingChat,
+    floatingChatIdleOpacity:
+      typeof data.floatingChatIdleOpacity === 'number' && Number.isFinite(data.floatingChatIdleOpacity)
+        ? Math.max(0.1, Math.min(1, Math.round(data.floatingChatIdleOpacity * 100) / 100))
+        : fallback.floatingChatIdleOpacity,
+    floatingChatAutoPause:
+      typeof data.floatingChatAutoPause === 'boolean'
+        ? data.floatingChatAutoPause
+        : fallback.floatingChatAutoPause,
     enableVisualEvidence:
       typeof data.enableVisualEvidence === 'boolean'
         ? data.enableVisualEvidence
@@ -482,6 +525,9 @@ function normalizeImportedSettingsV1(raw: unknown): ExtensionSettings {
     return fail('defaultModeGroup');
   }
   if (typeof raw.customPrompt !== 'string') return fail('customPrompt');
+  if (raw.customTemplates !== undefined && !Array.isArray(raw.customTemplates)) {
+    fail('customTemplates');
+  }
   for (const field of [
     'autoFallbackWithoutSubtitle',
     'enableProgressMarkers',
@@ -495,6 +541,15 @@ function normalizeImportedSettingsV1(raw: unknown): ExtensionSettings {
   // v0.3 新字段对旧备份可选；一旦出现就必须类型合法，防止坏配置被静默写入。
   if (raw.enableVisualEvidence !== undefined && typeof raw.enableVisualEvidence !== 'boolean') {
     fail('enableVisualEvidence');
+  }
+  if (raw.enableFloatingChat !== undefined && typeof raw.enableFloatingChat !== 'boolean') {
+    fail('enableFloatingChat');
+  }
+  if (raw.floatingChatIdleOpacity !== undefined && !isFiniteNumber(raw.floatingChatIdleOpacity)) {
+    fail('floatingChatIdleOpacity');
+  }
+  if (raw.floatingChatAutoPause !== undefined && typeof raw.floatingChatAutoPause !== 'boolean') {
+    fail('floatingChatAutoPause');
   }
   if (raw.onboardingCompleted !== undefined && typeof raw.onboardingCompleted !== 'boolean') {
     fail('onboardingCompleted');
@@ -647,13 +702,15 @@ export async function findHistoryByVideoAndMode(
 ): Promise<SummaryHistoryEntry | null> {
   const list = await loadHistory();
   const wantedPreset = normalizeCustomPromptPresetId(customPromptPresetId);
+  const normalizedWanted = wantedPreset === 'mine' ? '' : wantedPreset;
   return (
-    list.find(
-      (item) =>
-        item.videoKey === videoKey &&
-        item.mode === mode &&
-        (mode !== 'custom' || normalizeCustomPromptPresetId(item.customPromptPresetId) === wantedPreset)
-    ) ?? null
+    list.find((item) => {
+      if (item.videoKey !== videoKey || item.mode !== mode) return false;
+      if (mode !== 'custom') return true;
+      const itemPreset = normalizeCustomPromptPresetId(item.customPromptPresetId);
+      const normalizedItem = itemPreset === 'mine' ? '' : itemPreset;
+      return normalizedItem === normalizedWanted;
+    }) ?? null
   );
 }
 

@@ -3,6 +3,7 @@ import type {
   AsrPreset,
   AsrRecommendation,
   CustomPromptPresetId,
+  CustomPromptTemplate,
   ExtensionSettings,
   ModelProfile,
   ProviderPreset,
@@ -448,7 +449,7 @@ export const SUMMARY_MODE_OPTIONS: SummaryModeOption[] = [
     shortDesc: '按「课程总结」结构化模板整理章节大纲、公式与板书；仅依据字幕/可选 OCR，不抓取官方笔记',
     experimental: true
   },
-  { id: 'custom', label: '自定义', shortDesc: '我的提示词 / 学习提纲 / 行动清单 / 观点拆解，四种写法可选' }
+  { id: 'custom', label: '自定义', shortDesc: '先挑选你自行创建的模板，再按对应提示词生成（支持在设置页用 AI 制作）' }
 ];
 
 export interface SummaryModeGroupOption {
@@ -470,7 +471,7 @@ export const SUMMARY_MODE_GROUP_OPTIONS: SummaryModeGroupOption[] = [
       { id: 'detailed', label: '深度总结', shortDesc: '逐秒精确时间戳 + 完整结构化细节拆解' },
       { id: 'standard', label: '标准总结', shortDesc: '核心结论 + 分段时间轴 + 关键亮点' },
       { id: 'brief', label: '省流总结', shortDesc: '3-5 条浓缩要点，快速掌握主旨' },
-      { id: 'custom', label: '自定义总结', shortDesc: '我的提示词 / 学习提纲 / 行动清单 / 观点拆解，四种写法可选' }
+      { id: 'custom', label: '自定义总结', shortDesc: '先打开你的自定义模板列表再点选生成；模板可在设置页用 AI 制作或手动增改' }
     ]
   },
   {
@@ -485,7 +486,7 @@ export const SUMMARY_MODE_GROUP_OPTIONS: SummaryModeGroupOption[] = [
         shortDesc: '实验功能：由 AI 按「课程总结」结构化模板生成章节大纲、可折叠小节、板书与公式（可选关键帧 OCR 旁证）',
         experimental: true
       },
-      { id: 'custom', label: '自定义模式', shortDesc: '选下方学习模板，或使用你在设置页保存的专属学习提示词' }
+      { id: 'custom', label: '自定义模式', shortDesc: '先打开你的自定义模板列表再点选生成；模板可在设置页用 AI 制作或手动增改' }
     ]
   }
 ];
@@ -526,7 +527,8 @@ export function isSummaryModeInGroup(group: unknown, mode: unknown): mode is Sum
 export function formatDefaultModeSummary(
   group: SummaryModeGroup,
   mode: SummaryMode,
-  customPromptPresetId?: CustomPromptPresetId
+  customPromptPresetId?: CustomPromptPresetId,
+  customTemplates: CustomPromptTemplate[] = []
 ): string {
   const groupOpt = getSummaryModeGroupOption(group);
   const modeOpt =
@@ -534,9 +536,11 @@ export function formatDefaultModeSummary(
     groupOpt.modes.find((item) => item.id === groupOpt.defaultMode) ??
     groupOpt.modes[0];
   let label = `${groupOpt.label} · ${modeOpt?.label ?? mode}`;
-  if (mode === 'custom' && customPromptPresetId && customPromptPresetId !== 'mine') {
-    const preset = getCustomPromptPresetById(customPromptPresetId);
-    label += `（${preset.label}）`;
+  if (mode === 'custom' && customPromptPresetId) {
+    const matched = customTemplates.find((tpl) => tpl.id === customPromptPresetId);
+    if (matched) {
+      label += `（${matched.label}）`;
+    }
   }
   return label;
 }
@@ -581,83 +585,148 @@ export function resolveDefaultModeSyncAction(input: DefaultModeSyncInput): Defau
   return 'apply_now';
 }
 
-/** 生成历史与缓存的模式命名空间；学习自定义单独隔离，日常模式保持旧 key 以兼容历史数据。 */
+/** 生成历史与缓存的模式命名空间；不同自定义模板互相隔离，兼容旧版无模板 ID 的记录。 */
 export function getSummaryModeVariantKey(
   mode: SummaryMode,
-  presetId: CustomPromptPresetId = 'mine',
+  presetId: CustomPromptPresetId = '',
   group: SummaryModeGroup = 'browse'
 ): string {
-  const base = mode === 'custom' && presetId !== 'mine' ? `custom:${presetId}` : mode;
+  const cleanId = normalizeCustomPromptPresetId(presetId);
+  const base = mode === 'custom' && cleanId && cleanId !== 'mine' ? `custom:${cleanId}` : mode;
   return mode === 'custom' && group === 'study' ? `study-${base}` : base;
 }
 
+export const MAX_CUSTOM_TEMPLATES = 20;
+const SAFE_TEMPLATE_ID_REGEX = /^[A-Za-z0-9_-]{1,64}$/;
+
+/** 旧版默认提示词文本（仅用于识别升级用户的 customPrompt 是否曾被手动改写过）。 */
 export const DEFAULT_CUSTOM_PROMPT = `你是一位专业的哔哩哔哩视频内容总结助手。请使用清晰、自然、信息密度高的简体中文输出 Markdown 总结：
 1. 先用 2-3 句话给出视频的核心主旨与最终结论。
 2. 按逻辑或时间顺序梳理主要内容，每个要点尽量附带对应的精确时间戳，格式必须为 [MM:SS]（例如 [02:15]）。
 3. 最后提炼 2-3 条值得记住的干货、金句或适用人群建议。
 要求：忠于原文，不编造视频未提及的事实。`;
 
-export interface CustomPromptPresetOption {
-  id: CustomPromptPresetId;
-  label: string;
-  shortDesc: string;
-  /** null 表示使用设置页里用户自己写的提示词。 */
-  prompt: string | null;
+export function createCustomTemplateId(): string {
+  const rand = Math.random().toString(36).slice(2, 8);
+  return `tpl_${Date.now().toString(36)}_${rand}`;
 }
-
-export const CUSTOM_PROMPT_PRESETS: CustomPromptPresetOption[] = [
-  {
-    id: 'mine',
-    label: '我的提示词',
-    shortDesc: '使用你在设置页保存的专属提示词；适合已经有一整套固定写法的你',
-    prompt: null
-  },
-  {
-    id: 'study',
-    label: '学习提纲',
-    shortDesc: '把知识讲成教材：核心概念、原理例子、易错点，再附自测题与答案',
-    prompt: `你是一位擅长备课的老师。请把视频内容整理成一份可以直接用来复习的学习提纲：
-1. 先列出本节要掌握的 3-5 个核心概念，并用一句话解释每个概念。
-2. 按讲解顺序梳理原理、推导或论证过程，保留关键例子、数字和结论，不要只罗列名词。
-3. 单独列出容易混淆或易错的点，并说明为什么容易错。
-4. 最后给出 3 道由浅入深的自测题，并在每题下方附简要参考答案。`
-  },
-  {
-    id: 'action',
-    label: '行动清单',
-    shortDesc: '把教程、测评变成可执行步骤：前提条件、操作顺序、完成标准与避坑办法',
-    prompt: `你是一位注重落地的实操教练。请从视频中提炼一份今天就能照着做的行动清单：
-1. 先说明这套方法适合什么目标，需要哪些前提、工具或材料。
-2. 按执行顺序写出具体步骤，每步说清做什么、怎么做、完成标准；保留视频提到的参数、命令、价格或替代方案。
-3. 单独列出常见坑、限制条件和失败后的排查办法。
-4. 如果视频里有不同方案，用简短对比说明各自适合谁，不要编造视频没提到的内容。`
-  },
-  {
-    id: 'opinion',
-    label: '观点拆解',
-    shortDesc: '分清事实、观点与推测：提炼作者主张、证据和边界，并列出值得追问的问题',
-    prompt: `你是一位严谨的内容分析编辑。请把视频整理成「观点—证据—边界」分析：
-1. 用两三句话概括作者的核心主张及讨论背景。
-2. 分点列出主要观点，并区分视频陈述的事实、数据、个人判断和推测，注明支撑它们的例子或时间点。
-3. 指出作者没有展开、存在争议或需要额外证据的地方，不要替作者下结论。
-4. 最后给出 3 个值得继续追问或验证的问题。`
-  }
-];
 
 export function normalizeCustomPromptPresetId(raw: unknown): CustomPromptPresetId {
-  return CUSTOM_PROMPT_PRESETS.some((item) => item.id === raw) ? (raw as CustomPromptPresetId) : 'mine';
+  if (typeof raw !== 'string') return '';
+  const trimmed = raw.trim();
+  return SAFE_TEMPLATE_ID_REGEX.test(trimmed) ? trimmed : '';
 }
 
-export function getCustomPromptPresetById(raw: unknown): CustomPromptPresetOption {
-  const id = normalizeCustomPromptPresetId(raw);
-  return CUSTOM_PROMPT_PRESETS.find((item) => item.id === id) ?? CUSTOM_PROMPT_PRESETS[0];
+export function normalizeCustomTemplates(raw: unknown): CustomPromptTemplate[] {
+  if (!Array.isArray(raw)) return [];
+  const seen = new Set<string>();
+  const result: CustomPromptTemplate[] = [];
+  for (const item of raw) {
+    if (!item || typeof item !== 'object' || Array.isArray(item)) continue;
+    const d = item as Partial<CustomPromptTemplate>;
+    const id = normalizeCustomPromptPresetId(d.id);
+    const label = typeof d.label === 'string' ? d.label.trim().slice(0, 40) : '';
+    const shortDesc = typeof d.shortDesc === 'string' ? d.shortDesc.trim().slice(0, 120) : '';
+    const prompt = typeof d.prompt === 'string' ? d.prompt.trim().slice(0, 8000) : '';
+    if (!id || !label || !prompt || seen.has(id)) continue;
+    seen.add(id);
+    const createdAt =
+      typeof d.createdAt === 'number' && Number.isFinite(d.createdAt) && d.createdAt >= 0
+        ? d.createdAt
+        : 0;
+    const updatedAt =
+      typeof d.updatedAt === 'number' && Number.isFinite(d.updatedAt) && d.updatedAt >= 0
+        ? d.updatedAt
+        : createdAt;
+    result.push({
+      id,
+      label,
+      shortDesc: shortDesc || '用户自定义总结模板',
+      prompt,
+      createdAt,
+      updatedAt
+    });
+    if (result.length >= MAX_CUSTOM_TEMPLATES) break;
+  }
+  return result;
 }
 
-/** 自定义模式实际发给模型的提示词：内置模板优先，mine 使用设置页内容。 */
-export function resolveCustomPrompt(presetId: unknown, customPrompt: string): string {
-  const preset = getCustomPromptPresetById(presetId);
-  if (preset.prompt !== null) return preset.prompt;
-  return customPrompt;
+export function resolveCustomPromptTemplate(
+  templates: CustomPromptTemplate[],
+  templateId: unknown
+): CustomPromptTemplate | null {
+  if (!Array.isArray(templates) || templates.length === 0) return null;
+  const cleanId = normalizeCustomPromptPresetId(templateId);
+  if (cleanId) {
+    const matched = templates.find((tpl) => tpl.id === cleanId);
+    if (matched) return matched;
+  }
+  return templates[0];
+}
+
+/** 解析自定义模式实际发送给模型的提示词：优先匹配用户模板，空列表时不再暗中塞入内置模板。 */
+export function resolveCustomPromptFromTemplates(
+  templates: CustomPromptTemplate[],
+  templateId: unknown,
+  legacyCustomPrompt = ''
+): string {
+  const matched = resolveCustomPromptTemplate(templates, templateId);
+  if (matched) return matched.prompt;
+  const legacy = legacyCustomPrompt.trim();
+  return legacy && legacy !== DEFAULT_CUSTOM_PROMPT.trim() ? legacy : '';
+}
+
+/** 解析 AI 制作模板返回的 JSON 文本（容错 markdown 代码块包裹）。 */
+export function parseGeneratedCustomTemplateResponse(
+  rawText: string
+): { label: string; shortDesc: string; prompt: string } | null {
+  const trimmed = rawText.trim();
+  if (!trimmed) return null;
+  const candidates = [trimmed];
+  const fenced = trimmed.match(/```(?:json)?\s*([\s\S]*?)```/i);
+  if (fenced?.[1]) candidates.push(fenced[1].trim());
+  const firstBrace = trimmed.indexOf('{');
+  const lastBrace = trimmed.lastIndexOf('}');
+  if (firstBrace >= 0 && lastBrace > firstBrace) {
+    candidates.push(trimmed.slice(firstBrace, lastBrace + 1));
+  }
+  for (const candidate of candidates) {
+    try {
+      const parsed = JSON.parse(candidate) as Record<string, unknown>;
+      if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) continue;
+      const label = typeof parsed.label === 'string' ? parsed.label.trim().slice(0, 40) : '';
+      const shortDesc = typeof parsed.shortDesc === 'string' ? parsed.shortDesc.trim().slice(0, 120) : '';
+      const prompt = typeof parsed.prompt === 'string' ? parsed.prompt.trim().slice(0, 8000) : '';
+      if (label && prompt) {
+        return {
+          label,
+          shortDesc: shortDesc || 'AI 生成的自定义总结模板',
+          prompt
+        };
+      }
+    } catch {
+      // 继续尝试下一个候选 JSON 片段
+    }
+  }
+  return null;
+}
+
+export function buildTemplateBuilderSystemPrompt(): string {
+  return `你是一位资深的 Prompt 工程师，专门为「B 站视频 AI 总结浏览器扩展」把用户的粗略想法打磨成精准、结构清晰、可直接投入生产的系统提示词（System Prompt）。
+
+请严格返回一个 JSON 对象，不要附加任何解释或多余文字：
+{
+  "label": "2-10 个字的简短模板名，清晰体现用途",
+  "shortDesc": "15-45 个字的一句话功能简介，方便用户快速辨别适用场景",
+  "prompt": "完整的简体中文系统提示词正文（使用 \\n 换行）"
+}
+
+编写 prompt 时必须满足：
+1. 明确角色定位、语气风格与目标读者，紧密贴合用户的想法。
+2. 设计清晰的 Markdown 输出结构（用 ## 小节标题明确列出每一部分要写什么、写多细、用列表还是表格）。
+3. 给出具体的取舍标准（保留什么、跳过什么、禁止什么空话套话）。
+4. 加入事实纪律：严格依据视频材料，不编造视频未提及的数据或结论。
+5. 不要在 prompt 里重复编写「[MM:SS] 时间戳格式规则」或「评论区勘误 / 恰饭检测 / 素材安全边界」，扩展运行时会自动附加。`;
 }
 
 export function getPresetById(id: string): ProviderPreset {
@@ -702,8 +771,9 @@ export function createDefaultSettings(): ExtensionSettings {
     profiles: [defaultProfile],
     defaultMode: 'standard',
     defaultModeGroup: 'browse',
-    customPrompt: DEFAULT_CUSTOM_PROMPT,
-    customPromptPresetId: 'mine',
+    customPrompt: '',
+    customTemplates: [],
+    customPromptPresetId: '',
     autoFallbackWithoutSubtitle: false,
     maxContentChars: 32000,
     theme: 'auto',
@@ -713,6 +783,9 @@ export function createDefaultSettings(): ExtensionSettings {
     enableSponsorSkipPrompt: true,
     enableCommentCrossCheck: true,
     enableBrowsePreview: true,
+    enableFloatingChat: true,
+    floatingChatIdleOpacity: 0.45,
+    floatingChatAutoPause: false,
     enableVisualEvidence: false,
     continuationMode: 'auto',
     maxContinuations: 2,
@@ -731,7 +804,8 @@ export function buildSystemPrompt(
     hasCommentsCrossCheck?: boolean;
     hasVisualEvidence?: boolean;
   } = {},
-  customPromptPresetId: unknown = 'mine'
+  customPromptPresetId: unknown = '',
+  customTemplates: CustomPromptTemplate[] = []
 ): string {
   const hasTranscript = source === 'subtitle' || source === 'asr';
   const hasTimestamps = hasTranscript && options.hasTimestamps !== false;
@@ -782,7 +856,11 @@ export function buildSystemPrompt(
 - 严禁凭空编造视频画面或杜撰时间戳（除非高赞评论中明确给出了空降时间点）。
 - 重点提炼：视频核心主题、UP 主想传达的重点、以及评论区高赞共识/争议/课代表补充。`;
 
-  const customPromptText = resolveCustomPrompt(customPromptPresetId, customPrompt).trim();
+  const customPromptText = resolveCustomPromptFromTemplates(
+    customTemplates,
+    customPromptPresetId,
+    customPrompt
+  ).trim();
   if (mode === 'custom' && customPromptText) {
     return withMaterialBoundary(`${customPromptText}${extraRules}\n\n${timestampRule}`);
   }

@@ -134,8 +134,18 @@ export type SummaryMode = 'standard' | 'brief' | 'detailed' | 'classroom' | 'cus
 export type SummaryModeGroup = 'browse' | 'study';
 /** 输出预算耗尽后的处理方式：真实上限永远由用户在模型配置里决定，本项只决定是否续写。 */
 export type ContinuationMode = 'off' | 'auto';
-export type CustomPromptPresetId = 'mine' | 'study' | 'action' | 'opinion';
+/** 用户自定义模板 ID（支持任意安全字符串 ID，并兼容历史 mine/study/action/opinion 记录）。 */
+export type CustomPromptPresetId = string;
 export type ThemePreference = 'auto' | 'light' | 'dark';
+
+export interface CustomPromptTemplate {
+  id: string;
+  label: string;
+  shortDesc: string;
+  prompt: string;
+  createdAt: number;
+  updatedAt: number;
+}
 
 export interface ExtensionSettings {
   activeProfileId: string;
@@ -143,8 +153,11 @@ export interface ExtensionSettings {
   defaultMode: SummaryMode;
   /** 与 defaultMode 配对的场景大类；旧配置缺少此项时按 defaultMode 推断。 */
   defaultModeGroup: SummaryModeGroup;
+  /** 旧版单份自定义提示词（仅用于向后兼容迁移与老备份读取）。 */
   customPrompt: string;
-  /** 「自定义」模式下实际采用的模板；mine 使用用户自己的 customPrompt。 */
+  /** 用户自行创建的自定义模板列表；初始为空，不内置强加预设。 */
+  customTemplates: CustomPromptTemplate[];
+  /** 「自定义」模式下当前选中的模板 ID；空字符串表示尚未创建/选择模板。 */
   customPromptPresetId: CustomPromptPresetId;
   autoFallbackWithoutSubtitle: boolean;
   maxContentChars: number;
@@ -155,6 +168,12 @@ export interface ExtensionSettings {
   enableSponsorSkipPrompt: boolean;
   enableCommentCrossCheck: boolean;
   enableBrowsePreview: boolean;
+  /** 独立提问悬浮窗（支持全屏置顶提问、空闲半透明）；开启后隐藏抽屉底部固定输入框。 */
+  enableFloatingChat: boolean;
+  /** 提问悬浮窗平时未点击时的不透明度（0.10 ~ 1.00，数值越低越透明）。 */
+  floatingChatIdleOpacity: number;
+  /** 展开提问悬浮窗时若视频正在播放则自动暂停，发送或收起后自动恢复播放。 */
+  floatingChatAutoPause: boolean;
   /** 课堂 / 教程类总结时，额外抽取关键帧做本机 OCR，并与字幕、评论交叉标注。 */
   enableVisualEvidence: boolean;
   /** 截断后如何处理；off 保留截断提示，auto 自动分段续写（绝不再请求更多 token）。 */
@@ -541,6 +560,12 @@ export type RuntimeRequest =
     }
   | {
       type: 'OPEN_OPTIONS';
+      section?: 'custom-templates';
+    }
+  | {
+      type: 'GENERATE_CUSTOM_TEMPLATE';
+      idea: string;
+      profileId?: string;
     }
   | {
       type: 'GET_SETTINGS';
@@ -641,5 +666,16 @@ export interface OffscreenOcrResult {
 export interface TranslateSubtitlesResult {
   ok: boolean;
   translations?: Record<number, string>;
+  error?: string;
+}
+
+export interface GenerateCustomTemplateResult {
+  ok: boolean;
+  template?: {
+    label: string;
+    shortDesc: string;
+    prompt: string;
+  };
+  modelLabel?: string;
   error?: string;
 }

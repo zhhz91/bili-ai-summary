@@ -95,6 +95,83 @@ export type CourseNoteReplyResult =
 const ALLOWED_IMAGE_DATA_URL_REGEX =
   /^data:image\/(?:png|jpeg|jpg|webp|gif);base64,[A-Za-z0-9+/=\s]+$/i;
 
+const NON_TIMELINE_APPENDIX_TITLE_REGEX = /评论区勘误|课代表补充|画面文字核对|受限预览/;
+const APPENDIX_SECTION_TITLE_REGEX = /评论区勘误|课代表补充|广告\s*\/\s*恰饭|画面文字核对|受限预览/;
+
+/**
+ * 判断章节是否属于「非正片时间线」附录（评论区勘误、课代表补充、本地 OCR 核对、受限预览）。
+ * 这类章节不对应视频播放的连续时段，不应参与跟随播放定位、进度条章节点或显示 00:00 起点。
+ */
+export function isNonTimelineAppendixSection(section: Pick<CourseNoteSection, 'title'>): boolean {
+  return NON_TIMELINE_APPENDIX_TITLE_REGEX.test(section.title);
+}
+
+/**
+ * 判断章节时间标签是否应当对外展示（大纲、章节标题栏、导出与复习卡时间戳）。
+ * 对于历史缓存中遗留的非时间线附录 00:00 时间范围（如「评论区勘误 / 课代表补充」被模型误标为 00:00~整片末尾），
+ * 隐藏该误导性时间戳；若用户后续手动编辑设置了非零起点则保留展示。
+ */
+export function shouldDisplayCourseNoteSectionTime(
+  section: Pick<CourseNoteSection, 'title' | 'time'>
+): boolean {
+  if (!section.time) return false;
+  if (isNonTimelineAppendixSection(section) && section.time.startSeconds === 0) {
+    return false;
+  }
+  return true;
+}
+
+/**
+ * 计算播放器当前秒数应高亮/跟随的课程总结章节索引。
+ * 规则：
+ * 1. 彻底排除非正片时间线附录（评论区勘误、课代表补充、画面文字核对、受限预览）；
+ * 2. 排除零长度区间（endSeconds <= startSeconds）；
+ * 3. 若存在正片教学章节覆盖 currentTime，优先在教学章节中选取（避免「广告 / 恰饭」误标整片时抢焦点）；
+ * 4. 多章节重叠时依次按「区间更窄 → 层级更深（二级子节优先）→ 索引更靠前」决出唯一结果，
+ *    避免末尾模型误标 00:00~整片末尾 的章节劫持跟随播放。
+ */
+export function findActiveCourseNoteSectionIndex(
+  sections: ReadonlyArray<Pick<CourseNoteSection, 'title' | 'level' | 'time'>>,
+  currentTime: number
+): number {
+  if (!Number.isFinite(currentTime) || currentTime < 0 || sections.length === 0) {
+    return -1;
+  }
+
+  const teaching: number[] = [];
+  const timelineAppendix: number[] = [];
+
+  for (let i = 0; i < sections.length; i++) {
+    const section = sections[i];
+    if (isNonTimelineAppendixSection(section)) continue;
+    const t = section.time;
+    if (!t || !Number.isFinite(t.startSeconds) || !Number.isFinite(t.endSeconds)) continue;
+    if (t.endSeconds <= t.startSeconds) continue;
+    if (currentTime < t.startSeconds || currentTime >= t.endSeconds) continue;
+
+    if (APPENDIX_SECTION_TITLE_REGEX.test(section.title)) {
+      timelineAppendix.push(i);
+    } else {
+      teaching.push(i);
+    }
+  }
+
+  const candidates = teaching.length > 0 ? teaching : timelineAppendix;
+  if (candidates.length === 0) return -1;
+
+  candidates.sort((a, b) => {
+    const sa = sections[a];
+    const sb = sections[b];
+    const spanA = sa.time!.endSeconds - sa.time!.startSeconds;
+    const spanB = sb.time!.endSeconds - sb.time!.startSeconds;
+    if (spanA !== spanB) return spanA - spanB;
+    if (sa.level !== sb.level) return sb.level - sa.level;
+    return a - b;
+  });
+
+  return candidates[0];
+}
+
 const ALLOWED_IMAGE_HOST_SUFFIXES = [
   'hdslb.com',
   'bilibili.com',
@@ -310,9 +387,13 @@ function parseSection(
     typeof s.level === 'number' && Number.isFinite(s.level)
       ? Math.max(1, Math.min(3, Math.round(s.level)))
       : 1;
-  const time = normalizeTime(s.time);
+  const title = asString(s.title).trim() || `第 ${index + 1} 节`;
+  const time =
+    !preserveLocalMeta && NON_TIMELINE_APPENDIX_TITLE_REGEX.test(title)
+      ? undefined
+      : normalizeTime(s.time);
   return {
-    title: asString(s.title).trim() || `第 ${index + 1} 节`,
+    title,
     ...(time ? { time } : {}),
     blocks,
     level,
@@ -439,9 +520,10 @@ export function courseNoteToMarkdown(
 
   for (const section of note.sections) {
     const hashes = section.level >= 2 ? '###' : '##';
-    const timeSuffix = section.time
-      ? ` [${section.time.start}-${section.time.end}]`
-      : '';
+    const timeSuffix =
+      shouldDisplayCourseNoteSectionTime(section) && section.time
+        ? ` [${section.time.start}-${section.time.end}]`
+        : '';
     parts.push(`${hashes} ${section.title}${timeSuffix}`);
 
     for (const block of section.blocks) {
@@ -943,8 +1025,6 @@ export function clearCourseNoteVideoFrame(
   }
   return next;
 }
-
-const APPENDIX_SECTION_TITLE_REGEX = /评论区勘误|课代表补充|广告\s*\/\s*恰饭|画面文字核对|受限预览/;
 
 function collectSectionTimestamps(section: CourseNoteSection): Array<{ blockIndex: number; seconds: number }> {
   const range = section.time;
