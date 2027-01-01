@@ -1,6 +1,6 @@
 {
   "name": "bili-ai-summary",
-  "version": "0.3.12",
+  "version": "0.3.13",
   "private": true,
   "type": "module",
   "description": "Edge / Chromium 浏览器扩展：在哔哩哔哩视频页一键调用自定义 AI 模型总结视频内容",

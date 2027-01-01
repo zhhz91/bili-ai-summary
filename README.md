@@ -2,7 +2,7 @@
   <img src="./docs/images/banner-hero.png" alt="Bili AI 总结助手 Banner" width="100%" />
 </p>
 
-<h1 align="center">Bili AI 总结助手（v0.3.12）</h1>
+<h1 align="center">Bili AI 总结助手（v0.3.13）</h1>
 
 <p align="center">
   <strong>把 B 站长视频变成可跳转、可编辑、带高清板书与数学公式的深度学习笔记</strong><br/>
@@ -27,47 +27,116 @@
 
 ---
 
-## 实机界面预览
+## 实机界面预览（一图多讲）
 
-### 1. 学习模式 · 课程总结（浅色 / 暗色一键切换 + 左侧大纲侧耳 + 1280P 原画板书）
+> 以下全部截图均为本机真实 Microsoft Edge 运行实拍（已裁去浏览器标签栏与地址栏，并对个人昵称、头像等隐私信息做了脱敏处理）。
+
+### 1. 学习模式 · 课程总结（官方同款图文板书 + 暗色护眼 + 后台高清提取 + 多 P 导航）
 
 <table>
   <tr>
     <td width="50%" align="center">
-      <img src="./docs/images/classroom-light.jpg" alt="学习模式浅色实机截图" /><br/>
-      <sub><b>浅色模式</b>：独立章节卡片、悬浮大纲侧耳、「跟随播放 / 收起全部」胶囊与高清板书</sub>
+      <img src="./docs/images/classroom-light.jpg" alt="学习模式浅色实机截图：大纲侧耳、跟随播放、高清板书与 KaTeX 公式" /><br/>
+      <sub><b>浅色模式（一图 7 大亮点）</b>：左上常驻 <code>大纲 (共7节)</code> + <code>跟随播放</code> / <code>收起全部章节</code>、高清手写板书帧、<code>① 板书1</code> 蓝框卡片 + <b>KaTeX 数学公式</b>（导数撇号清晰）、时间区间胶囊、<code>点击隐藏顶部抽屉</code>，以及底栏 <code>分P(149)</code> 多 P 长课导航</sub>
     </td>
     <td width="50%" align="center">
-      <img src="./docs/images/classroom-dark.jpg" alt="学习模式暗色实机截图" /><br/>
-      <sub><b>暗色模式</b>：底栏右侧一键切换暗色/白色背景并持久化，护眼高对比</sub>
+      <img src="./docs/images/classroom-dark.jpg" alt="学习模式暗色实机截图（v0.3.12 拍摄，v0.3.13 暗亮切换已移至设置页）" /><br/>
+      <sub><b>暗色模式（护眼高对比）</b>：独立章节卡片、高对比公式与板书；v0.3.13 起浅色 / 暗色切换已收纳至<b>扩展设置页</b>持久化，把抽屉底栏空间留给核心操作</sub>
+    </td>
+  </tr>
+  <tr>
+    <td width="50%" align="center">
+      <img src="./docs/images/classroom-hd-extracting.jpg" alt="后台离屏提取 720P/1080P 高清板书画面" /><br/>
+      <sub><b>后台离屏提取高清板书 + “图未完、文先读”</b>：红框所示后台提取 720P/1080P 帧期间<b>不暂停、不跳秒前台播放器</b>；提供 <code>截取当前画面</code> / <code>高清截 05:45</code> 手动兜底，且下方板书卡与公式已可同步阅读跳转</sub>
+    </td>
+    <td width="50%" align="center">
+      <img src="./docs/images/footer-more-menu.jpg" alt="底栏重构：更多上拉 4 合 1 菜单与历史缓存秒开" /><br/>
+      <sub><b>底栏重构 · <code>更多 ^</code> 4 合 1 菜单</b>：一键 <b>编辑 / 复制 / 导出 .md / 分享海报</b>；同图可见右上 <code>☆ 收藏课程</code> 与底栏 <code>历史缓存</code> 零 Token 秒开</sub>
     </td>
   </tr>
 </table>
 
-### 2. 高清数学板书、标准总结与设置向导
+### 2. 日常刷视频模式 · 标准总结 &amp; 首页悬停 3 秒 AI 省流（防标题党）
 
 <table>
   <tr>
-    <td width="33.3%" align="center">
-      <img src="./docs/images/classroom-formula-hd.png" alt="KaTeX 数学公式与高清板书对齐" /><br/>
-      <sub><b>KaTeX 公式 + 高清板书对齐</b>：手写板书与数学公式清晰锐利，时间轴精准跳转</sub>
+    <td width="100%" align="center" colspan="2">
+      <img src="./docs/images/summary-standard.jpg" alt="正常刷视频模式标准总结实机截图：目录弹窗、弹幕高能曲线、热词、要点收藏与重构底栏" width="96%" /><br/>
+      <sub><b>标准总结全景（一图 6 大亮点）</b>：左上常驻 <code>目录 (6)</code> 直达章节（含<b>评论区勘误 / 恰饭提醒</b>）· <b>弹幕高能曲线 + 热梗标签</b>点击直跳高能点 · 每条要点旁 <code>☆ 收藏</code> 入跨视频知识库 · 右上工具栏（切模型 / 重生成 / 截图 / 书签角标 / 历史 / 宽屏 / 设置）· 重构单行底栏（<code>AI 总结 / 导图 / 字幕(62)</code> + 居中字数/Token 统计 + <code>↑</code> / <code>重新生成</code> / <code>更多</code>）</sub>
     </td>
-    <td width="33.3%" align="center">
-      <img src="./docs/images/summary-standard.jpg" alt="标准总结模式实机截图" /><br/>
-      <sub><b>标准总结 + 弹幕高能 + 目录侧耳</b>：绘制弹幕热度曲线，支持自由编辑、附带图片追问与导图</sub>
+  </tr>
+  <tr>
+    <td width="50%" align="center">
+      <img src="./docs/images/home-hover-badge.jpg" alt="B 站首页悬停零侵入 AI 省流徽章" /><br/>
+      <sub><b>零侵入悬停徽章</b>：首页 / 搜索页 / 推荐流卡片悬停浮现粉色 <code>✦ AI省流</code> 角标（独立 Shadow DOM，零改写卡片 DOM）；<b>主动点击才触发</b>，零自动扫屏防风控</sub>
     </td>
-    <td width="33.3%" align="center">
-      <img src="./docs/images/settings-wizard.png" alt="扩展设置与模型配置向导" /><br/>
-      <sub><b>多模型预设 + 按需授权</b>：支持 DeepSeek / 千问 / 智谱 / Gemini / 本地 Ollama 等</sub>
+    <td width="50%" align="center">
+      <img src="./docs/images/home-hover-preview.jpg" alt="原地弹出的 AI 省流与防标题党鉴定浮窗" /><br/>
+      <sub><b>3 秒防标题党 &amp; 恰饭排雷浮窗</b>：不点进视频即可直看<b>一句话讲了啥 · 干货/标题党鉴定 · 恰饭/邀请码提示 · 评论区风向</b>，支持拖拽缩放、<code>复制速览</code> 与 <code>打开原视频</code></sub>
     </td>
   </tr>
 </table>
 
-### 3. 首页悬停 3 秒 AI 省流 & 防标题党鉴定（不离开当前页）
+### 3. 全屏置顶独立提问窗（多模态截屏/贴图 · 贴边半隐 · `Alt + Q`）
+
+<table>
+  <tr>
+    <td width="50%" align="center">
+      <img src="./docs/images/ask-fullscreen-pill.jpg" alt="全屏模式下右侧贴边半隐的独立提问悬浮球" /><br/>
+      <sub><b>全屏置顶 + 贴边自动半隐</b>：全屏观看网课时不退全屏即可点击提问；支持 <code>Alt + Q</code> 呼出、自由拖动、缩放与静止透明度调节，停靠边缘自动缩进屏幕减少遮挡</sub>
+    </td>
+    <td width="50%" align="center">
+      <img src="./docs/images/ask-fullscreen-window.jpg" alt="全屏展开的视频提问悬浮窗支持截图与贴图提问" /><br/>
+      <sub><b>多模态提问悬浮窗</b>：基于字幕与总结即时问答，内置<b>截取当前画面</b>与<b>上传/粘贴图片</b>按钮；开启后支持提问自动暂停视频、框内滚轮隔离（不误调 B 站音量）与多轮对话右侧快速索引轨道</sub>
+    </td>
+  </tr>
+</table>
+
+### 4. 无字幕降级 / 语音转写（ASR &amp; 浏览器内离线 Whisper）
+
+<table>
+  <tr>
+    <td width="50%" align="center">
+      <img src="./docs/images/no-subtitle-guide.jpg" alt="未检测到可用视频字幕时的友好引导卡片" /><br/>
+      <sub><b>无字幕显式引导，绝不静默瞎编</b>：提供<b>「标题+简介+热评」降级总结</b>、<b>提取音频语音转文字 (ASR)</b> 与<b>重试获取字幕</b>三选一；底栏可见 <code>Alt + S 开关面板</code></sub>
+    </td>
+    <td width="50%" align="center">
+      <img src="./docs/images/asr-transcript-result.jpg" alt="ASR 转写后生成的带时间戳总结与精准跳转提示" /><br/>
+      <sub><b>ASR 转写精准跳秒 &amp; 评论区核验</b>：无字幕视频也能生成带时间戳总结（点击直接 <code>已跳转至 00:20</code> 并同步原画帧），底部同时保留<b>评论区勘误 / 课代表补充</b>、要点收藏与导图入口。注：截图展示语音转写总结链路；设置页同时内置<b>免脚本浏览器离线 Whisper（5 档模型，缓存后可断网离线运行）</b>及免费云端 ASR</sub>
+    </td>
+  </tr>
+</table>
+
+### 5. 批量清库存日报 &amp; 多视频横向对比 / AI 自定义模板工坊
+
+<table>
+  <tr>
+    <td width="50%" align="center">
+      <img src="./docs/images/batch-cleanup-entry.jpg" alt="收藏夹右下角批量清库存悬浮入口" /><br/>
+      <sub><b>收藏夹 / 稍后再看零侵入入口</b>：右下角悬浮粉色 <code>批量清库存</code> 按钮，不改动任何视频封面 DOM</sub>
+    </td>
+    <td width="50%" align="center">
+      <img src="./docs/images/batch-cleanup-panel.jpg" alt="稍后再看与收藏夹批量清库存多选面板" /><br/>
+      <sub><b>一键生成《清库存速读日报》</b>：自动扫描列表视频（<code>已检测到 13 个视频</code>），支持单次勾选 2~10 个、<code>重新扫描</code>、<code>选前 8 个</code>、<code>清空</code> 后批量排队生成速读日报</sub>
+    </td>
+  </tr>
+  <tr>
+    <td width="42%" align="center">
+      <img src="./docs/images/history-multi-compare.png" alt="历史记录多视频横向对比与历史问答入口" width="90%" /><br/>
+      <sub><b>多视频横向对比 &amp; 历史管理</b>：勾选 2~4 个同类视频一键生成对比表；同页集成<b>关键词检索</b>、<b>跨视频「历史问答」入口</b>、模式归属标注及 <code>原视频 / 查看笔记 / 删除</code></sub>
+    </td>
+    <td width="58%" align="center">
+      <img src="./docs/images/custom-template-builder.jpg" alt="设置页 AI 制作自定义模板面板" /><br/>
+      <sub><b>完全自主的自定义模板 + AI 扩写</b>：不再强加内置模板（最多保存 20 个）；输入一句粗略想法即可由当前主模型生成精准提示词，支持自由二次编辑名称 / 简介 / 正文，保存后<b>立即同步至所有 B 站标签页</b>（时间戳与安全边界自动附加）</sub>
+    </td>
+  </tr>
+</table>
+
+### 6. 扩展设置与模型配置向导（BYOK 零中转）
 
 <p align="center">
-  <img src="./docs/images/home-hover-preview.jpg" alt="B 站首页悬停 AI 省流与防标题党鉴定浮窗实机截图" width="90%" /><br/>
-  <sub><b>不点进视频也能先排雷</b>：首页 / 搜索页 / 推荐流卡片悬停浮现粉色 <code>✦ AI省流</code> 角标，<b>主动点击才触发</b>（零自动扫屏防风控）。浮窗可自由拖拽缩放，直出<b>「一句话讲了啥 · 干货/标题党鉴定 · 恰饭提示 · 评论区风向」</b>，支持一键 <b>复制速览</b> 或 <b>打开原视频</b>。</sub>
+  <img src="./docs/images/settings-wizard.png" alt="扩展设置与模型配置向导" width="84%" /><br/>
+  <sub><b>多模型预设 + 单域按需 HTTPS 授权</b>：支持 DeepSeek 官方 / 千问 / 智谱 / Gemini / 本地 Ollama 等任意 OpenAI 兼容接口；另有 <b>6 模式横向对比表</b>、<b>暗亮主题切换</b>、<b>预算分级与自动续写</b>及 <b>离线 Whisper 模型管理</b></sub>
 </p>
 
 ---
@@ -76,7 +145,7 @@
 
 市面上不少视频总结扩展或网页工具要么按时长订阅收费、要么只输出纯文字而忽视理科网课的板书与公式，或者直接索取全网读取权限。**Bili AI 总结助手**深耕 B 站场景，坚持 **纯本地零中转 + 最小权限 + 教学级图文排版**：
 
-| 对比维度 | B 站官方 AI / 课堂笔记 | 商业订阅制网页工具 | 普通开源 / BYOK 扩展 | **Bili AI 总结助手（v0.3.12）** |
+| 对比维度 | B 站官方 AI / 课堂笔记 | 商业订阅制网页工具 | 普通开源 / BYOK 扩展 | **Bili AI 总结助手（v0.3.13）** |
 | :--- | :--- | :--- | :--- | :--- |
 | **覆盖范围** | 仅部分知识区/合作稿件 | 全站可用，但长视频受套餐限制 | 全站可用，多依赖已有字幕 | **全站 / 多 P / 番剧均可用**，不受官方覆盖限制 |
 | **费用与中转** | 免费，但模型与风格不可调 | Freemium 订阅，数据经第三方服务器 | 自备 Key，常见索取 `<all_urls>` 权限 | **纯本地零中转**，支持免费模型/本地离线，单域按需授权 |
@@ -117,7 +186,8 @@
 3. **两大使用场景、逐秒精准跳转 & 总结正文自由编辑**
    - **先选场景，再选模式（v0.3.2 / v0.3.11 升级默认模式面板与实时同步）**：新安装初始默认始终为 **正常刷视频模式 · 标准总结**；在设置页（顶栏胶囊一键直达）与扩展弹窗的「总结行为偏好 · 默认打开模式」面板中，可通过双场景卡片与联动下拉自由设定默认场景（正常刷视频 / 学习）、默认子模式以及自定义模式的默认模板，提供原地保存反馈与「恢复初始默认」按钮；修改后自动同步到已打开的 B 站标签页（抽屉未展示结果时免刷新立刻生效，正在阅读已有总结时延后至切到下个视频自动生效）。日常提供 **深度总结 / 标准总结 / 省流总结 / 自定义总结**，学习提供 **标准模式（课程总结模板）** 与 **自定义模式**；已切换过的两个场景各自保留摘要和缓存，互不串台。
    - **深度笔记**：启用逐秒精确字幕时间轴与更高输出上限（`>= 4096 tokens`），支持 Markdown 表格、多级标题与逐点精确跳秒。
-   - **标准总结 / 极速省流 / 自定义 Prompt**：按视频时长动态分段采样省 Token，自动合并连续相同时间戳条目。自定义模式还可直接点选 **学习提纲（概念→原理例子→易错点→自测题）/ 行动清单（目标→前提→步骤与完成标准→避坑）/ 观点拆解（主张→事实与判断→证据→争议边界）** 三套内置写法；选择「我的提示词」时仍使用下方自定义 Prompt，模板选择会随请求一并保存，不串到其他模板的历史结果或缓存。
+   - **标准总结 / 极速省流 / 自定义模板（v0.3.13 升级）**：按视频时长动态分段采样省 Token，自动合并连续相同时间戳条目。自定义模式不再强加写死的内置模板，且点击「自定义总结 / 自定义模式」只展开模板栏、**不再弹窗逼你先总结一遍**；可在设置页「自定义总结模板」中手动新建，或点 **「制作模板」** 输入粗略想法由当前模型一键扩写为精准提示词、二次编辑后保存（最多 20 个，旧版自定义提示词自动迁移为 `legacy-mine`），保存后实时同步到所有 B 站标签页。
+   - **两级悬停模式菜单 + 设置页对比表（v0.3.13）**：抽屉内模式按钮悬停先只展示当前场景分支名，移至具体分支再向左侧展开详情卡；设置页提供 6 模式横向对比表与一键「设为默认」。
    - **自由二次编辑**：点击底部「编辑」即可直接在 AI 总结原文上自由增删改 Markdown（支持 `Ctrl + Enter` 快捷保存、`Esc` 取消），保存后自动同步更新思维导图、播放器进度条打点、本地历史记录、后续追问上下文与 `.md` 导出。
 4. **弹幕高能曲线 + 精华提取**
    - 自动拉取当前视频弹幕 XML，绘制时间轴弹幕热度直方图与高能峰值时刻（点击柱条或高能点直跳名场面），并提炼高频热梗与社区反馈辅助 AI 总结。
@@ -162,12 +232,12 @@
 
 ### 方式一：Microsoft Edge 外接程序商店安装（优先推荐，一键安装 & 自动更新）
 
-1. 在 Edge 浏览器右上角点击 **扩展图标 →「打开 Microsoft Edge 外接程序」**（或访问 [Microsoft Edge Add-ons](https://microsoftedge.microsoft.com/addons/)），搜索 **`Bili AI 总结助手`** 并点击 **「获取」** 即可安装（注：`v0.3.12` 已提交商店审核，若暂未搜到可先使用下方方式二）。
+1. 直接打开商店详情页 **[Bili AI 总结助手 - Microsoft Edge Add-ons](https://microsoftedge.microsoft.com/addons/detail/pcjgleedbhhmjldphgdbfdjigbikopmi)**（或在 Edge 右上角点击 **扩展图标 →「打开 Microsoft Edge 外接程序」** 搜索 **`Bili AI 总结助手`**），点击 **「获取」** 即可一键安装。
 2. 通过官方商店安装**无需开启开发人员模式**，后续发布新版时 Edge 会自动静默更新，日常使用最安全省心。
 
-### 方式二：下载 Release 成品包（商店过审前 / 离线手动安装，免 Node.js 环境）
+### 方式二：下载 Release 成品包（离线手动安装 / 备选方式，免 Node.js 环境）
 
-1. 前往本仓库右侧 [Releases](https://github.com/zhhz91/bili-ai-summary/releases) 页面，下载最新发布的 `bili-ai-summary-v0.3.12-edge.zip` 并**解压为一个本地文件夹**。
+1. 前往本仓库右侧 [Releases](https://github.com/zhhz91/bili-ai-summary/releases) 页面，下载最新发布的 `bili-ai-summary-v0.3.13-edge.zip` 并**解压为一个本地文件夹**。
 2. 打开 `edge://extensions/`，开启左下角 **「开发人员模式」**。
 3. 点击 **「加载解压缩的扩展」**，选择刚刚解压出来的文件夹（内含 `manifest.json`）。
 4. 更新版本时，下载新版 ZIP 覆盖解压目录后，在扩展卡片点击 **「重新加载」** 并刷新已打开的 B 站标签页即可生效。
@@ -204,6 +274,17 @@
 - `npm run test:v030`：依次运行上述 OCR 与设置页探针。`npx vitest run tests/v030-settings.test.ts` 覆盖预算分级、旧设置迁移与严格导入、首次向导、连接诊断、截断续写拼接与 OCR 跨源旁证/失败降级。
 - `npm run test:classroom`：真实 Edge + 真实 B 站视频页的课堂笔记专项验收（隔离临时资料目录、本地 Mock 模型，不读用户资料或消耗真实额度）。第一轮用真实无字幕视频走知情降级 / 受限预览路径；第二轮 `--transcript` 在真实高数教学页上夹具化字幕响应，验证「逐秒转写 → 课堂专项提示词 → 遵守用户输出预算 → 抽屉渲染 / 模式切换确认与取消 / 历史落盘」。同一套验收还会断言脚本伪造点击无法重生成或进入编辑态。详见脚本顶部说明，截图位于 `test-artifacts/classroom-e2e*.png`。
 - `npm run test:e2e`：真实 B 站页面端到端回归 7 项（需要 B 站页面可访问且未被登录验证码遮罩拦截）；可加 `E2E_ONLY=real-poster`、`E2E_ONLY=summary` 等只跑指定用例（可选值见脚本顶部）。其中 `summary` 只以明确标注的合成夹具验证目录与滚动；`real-poster` 用真实保存的 Andows 总结（`tests/fixtures/andows-real-history.mjs`）走界面导出并校验下载的 PNG。
+## v0.3.13 独立全屏提问悬浮窗、底栏重构、两级模式菜单与 AI 自定义模板工坊
+
+- **全屏置顶独立「视频提问」悬浮窗**：支持 `Alt + Q` 快速开关、自由拖动与缩放、停靠屏幕边缘自动半隐缩进、可调静止透明度、提问时自动暂停视频、框内滚轮隔离（不误调 B 站音量），并在多轮对话右侧提供快速索引轨道；支持截取当前画面或上传/粘贴图片多模态提问。
+- **底栏单行重构与主题设置收纳**：标准模式与学习模式统一将浅色 / 暗色切换移入设置页，把视图标签（`AI 总结 / 导图 / 字幕 / 分P`）、居中统计、回顶、`重新生成` 与向上弹出的 **`更多` 4 合 1 菜单**（`编辑 / 复制 / 导出 .md / 分享海报`）整合进单行底栏；移除冗余的「课程总结 · AI 模板」角标与旧顶部控制条，增大正文阅读区高度。
+- **两级悬停模式菜单 + 设置页对比表**：模式按钮改为悬停先列出分支名、悬停具体分支再向左侧弹出纯白详情卡（去掉底部冗余提示行）；设置页默认模式区域新增 6 模式横向对比表格，支持一键「设为默认」。
+- **完全自主的自定义总结模板 + AI `制作模板`**：点击「自定义总结 / 自定义模式」只展开模板栏，不再弹窗强制先总结一遍；移除 4 个写死的内置模板，默认空列表（旧版自定义提示词自动迁移为 `legacy-mine`），并在设置页新增 **`制作模板`** 按钮，输入粗略想法即可由当前配置模型扩写结构化精准提示词并自由二次编辑后保存，保存后实时同步所有 B 站标签页。
+- **跟随播放定位修复**：修复学习模式开启「跟随播放」时因末章起点为 `0` 导致直接跳到最后一条章节的问题。
+- **实机文档焕新**：README 全部核心截图替换为最新脱敏裁剪实拍图（去除浏览器标签栏与个人昵称/头像隐私信息），采用「一图多讲」版式覆盖 14 张新增/更新实机图。
+- **本轮验证（v0.3.13 最终包）**：`npm run typecheck` 通过；Vitest **40 个测试文件 / 435 个用例通过**；`npm run build` 成功（`dist/content.js` `1,207.79 kB`、`dist/background.js` `197.25 kB`、manifest 版本 `0.3.13`）；`npm run test:permissions` 通过（`settingsPageErrors: 0`）；`npm run test:endpoint-guard` 通过（`manifestVersion: "0.3.13"`、`storageUnchanged: true`、`pageErrors: 0`）；`node tests/ui-drawer-regression.probe.mjs` **34/34 通过**；前序同逻辑代码（仅版本号由 `0.3.12` 升至 `0.3.13` 前）已通过真实 B 站 `npm run test:e2e` **7/7**、`npm run test:classroom` 双轮 **7/7**、`custom-mode-ui.probe.mjs` 与 `verify-custom-template-builder.mjs`（Mock 接口验证）。
+- **发布包复核**：`release/bili-ai-summary-v0.3.13-edge.zip` 大小 **29,158,013 字节（27.81 MiB）**，45 文件，POSIX `/` 路径，无 `_metadata`、无 `.gz`，SHA-256 `98313EE35969F9BBD73B3301556615F79A7A6BE3E0501A351E5C559D254A19B0`。
+
 ## v0.3.9 课程总结自动视频画面配图、原画高清升级与放大灯箱
 
 - **自动生成各章真实视频截图**：升级课堂提示词引导模型为每个教学大章节输出 `video_frame` 最佳板书时刻（严禁自行编造 `src` 或坐标），并内置 `ensureCourseNoteVideoFrames` 自动补齐旧历史或模型遗漏章节的画面槽位；后台新增 `FETCH_COURSE_STORYBOARD_FRAMES` 通过 B 站 `videoshot` 雪碧图按秒精准匹配并裁帧，生成/打开后秒级自动展示真实视频画面（零打断播放器、零新增权限）。
