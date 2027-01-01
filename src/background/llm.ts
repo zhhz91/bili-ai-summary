@@ -1,7 +1,14 @@
 import { isLocalEndpoint } from '../shared/storage';
 import { insecureEndpointReason } from '../shared/net-permissions';
+import { buildTemplateBuilderSystemPrompt, parseGeneratedCustomTemplateResponse } from '../shared/presets';
 import { withMaterialBoundary } from '../shared/prompt-safety';
-import type { ConnectionCheck, ModelProfile, TestConnectionResult, TokenUsage } from '../shared/types';
+import type {
+  ConnectionCheck,
+  GenerateCustomTemplateResult,
+  ModelProfile,
+  TestConnectionResult,
+  TokenUsage
+} from '../shared/types';
 
 /**
  * 将用户填写的 Base URL 智能规范化为 OpenAI Chat Completions 完整请求地址。
@@ -1169,5 +1176,133 @@ export async function translateSubtitlesWithModel(
   return {
     translations,
     usage: sawUsage ? totalUsage : undefined
+  };
+}
+
+/**
+ * 基于用户的一句粗略想法，调用当前配置的模型生成精准可二次编辑的自定义总结模板。
+ * 默认关闭深度思考，追求快速产出结构化 JSON。
+ */
+export async function generateCustomPromptTemplateWithModel(
+  profile: ModelProfile,
+  idea: string,
+  signal?: AbortSignal
+): Promise<GenerateCustomTemplateResult> {
+  const trimmedIdea = idea.trim();
+  if (!trimmedIdea) {
+    return { ok: false, error: '请先输入你想让 AI 怎么总结的粗略想法。' };
+  }
+  const endpoint = resolveChatCompletionsUrl(profile.baseUrl);
+  const headers = buildAuthHeaders(profile.baseUrl, profile.apiKey);
+  const model = profile.model.trim();
+  const modelLabel = profile.name?.trim() ? `${profile.name} · ${model}` : model;
+
+  const body: Record<string, unknown> = {
+    model,
+    stream: false,
+    messages: [
+      {
+        role: 'system',
+        content: buildTemplateBuilderSystemPrompt()
+      },
+      {
+        role: 'user',
+        content: `用户的粗略想法如下：\n${trimmedIdea}\n\n请据此输出严格符合要求的 JSON 对象（label / shortDesc / prompt）。`
+      }
+    ]
+  };
+
+  if (isOpenAiReasoningModel(model)) {
+    body.max_completion_tokens = Math.min(Math.max(profile.maxTokens || 2048, 1024), 4096);
+  } else {
+    body.max_tokens = Math.min(Math.max(profile.maxTokens || 2048, 1024), 4096);
+    if (!model.toLowerCase().includes('reasoner')) {
+      body.temperature = 0.4;
+    }
+  }
+
+  const thinkingStrategy = getDisableThinkingStrategy(profile.baseUrl, model);
+  applyDisableThinkingParam(body, thinkingStrategy);
+
+  const reqController = new AbortController();
+  let timedOut = false;
+  const onCallerAbort = () => reqController.abort();
+  if (signal?.aborted) reqController.abort();
+  else signal?.addEventListener('abort', onCallerAbort, { once: true });
+  const timer = setTimeout(() => {
+    timedOut = true;
+    reqController.abort();
+  }, 45_000);
+
+  let rawJson: {
+    choices?: Array<{ message?: { content?: string } }>;
+    error?: unknown;
+  };
+  try {
+    let resp = await fetch(endpoint, {
+      method: 'POST',
+      headers,
+      body: JSON.stringify(body),
+      signal: reqController.signal,
+      redirect: 'error'
+    });
+    if (thinkingStrategy && resp.status === 400) {
+      const retryText = await resp.text();
+      if (/thinking/i.test(retryText)) {
+        stripDisableThinkingParam(body);
+        resp = await fetch(endpoint, {
+          method: 'POST',
+          headers,
+          body: JSON.stringify(body),
+          signal: reqController.signal,
+          redirect: 'error'
+        });
+      } else {
+        return { ok: false, error: formatHttpError(400, retryText, profile.baseUrl), modelLabel };
+      }
+    }
+    if (!resp.ok) {
+      let errBody = '';
+      try {
+        errBody = await resp.text();
+      } catch (err) {
+        if (timedOut) throw err;
+      }
+      return { ok: false, error: formatHttpError(resp.status, errBody, profile.baseUrl), modelLabel };
+    }
+    rawJson = (await resp.json()) as typeof rawJson;
+  } catch (err) {
+    if (timedOut) {
+      return { ok: false, error: '生成模板超时（超过 45 秒），请稍后重试或切换更快的模型。', modelLabel };
+    }
+    return {
+      ok: false,
+      error: err instanceof Error ? err.message : String(err),
+      modelLabel
+    };
+  } finally {
+    clearTimeout(timer);
+    signal?.removeEventListener('abort', onCallerAbort);
+  }
+
+  const apiError = extractApiErrorValue(rawJson);
+  if (apiError) {
+    return { ok: false, error: `AI 接口返回错误：${apiError}`, modelLabel };
+  }
+
+  const content = rawJson.choices?.[0]?.message?.content ?? '';
+  const parsed = parseGeneratedCustomTemplateResponse(content);
+  if (!parsed) {
+    return {
+      ok: false,
+      error: '模型未返回符合格式的模板内容（需包含 label / shortDesc / prompt JSON），请重试或换更清楚的描述。',
+      modelLabel
+    };
+  }
+
+  return {
+    ok: true,
+    template: parsed,
+    modelLabel
   };
 }
