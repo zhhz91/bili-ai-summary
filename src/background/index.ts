@@ -19,6 +19,7 @@ import {
 } from './bilibili';
 import {
   buildChatTurnContent,
+  generateCustomPromptTemplateWithModel,
   streamChatCompletion,
   streamChatMessages,
   testModelConnection,
@@ -41,7 +42,8 @@ import {
   buildHistoryQaSystemPrompt,
   buildQuickPreviewSystemPrompt,
   buildSeriesSummarySystemPrompt,
-  buildSystemPrompt
+  buildSystemPrompt,
+  resolveCustomPromptFromTemplates
 } from '../shared/presets';
 import { getSubtitlePrecision } from '../shared/classroom';
 import { retrieveRelevantHistoryAndBookmarks } from '../shared/history-rag';
@@ -586,6 +588,21 @@ chrome.runtime.onConnect.addListener((port) => {
 
           const effectivePresetId = msg.customPromptPresetId ?? settings.customPromptPresetId;
           if (
+            msg.mode === 'custom' &&
+            !resolveCustomPromptFromTemplates(
+              settings.customTemplates,
+              effectivePresetId,
+              settings.customPrompt
+            ).trim()
+          ) {
+            sender.post({
+              type: 'ERROR',
+              code: 'NO_CONFIG',
+              message: '尚未创建自定义模板。请前往扩展设置点击「制作模板（AI 生成）」创建后再使用自定义模式。'
+            });
+            return;
+          }
+          if (
             settings.enableVisualEvidence &&
             isVisualEvidenceEligible(msg.mode, effectivePresetId) &&
             (context.source === 'subtitle' || context.source === 'asr') &&
@@ -635,7 +652,8 @@ chrome.runtime.onConnect.addListener((port) => {
                 settings.enableCommentCrossCheck && context.comments.length > 0,
               hasVisualEvidence: Boolean(context.visualEvidence?.length)
             },
-            effectivePresetId
+            effectivePresetId,
+            settings.customTemplates
           );
           const userPrompt = appendVisualEvidenceToPrompt(
             buildUserPromptFromContext(context, pageTitles),
@@ -1340,9 +1358,38 @@ chrome.runtime.onMessage.addListener((rawRequest: unknown, sender, sendResponse)
   }
 
   if (req.type === 'OPEN_OPTIONS') {
-    void chrome.runtime.openOptionsPage();
+    if (req.section === 'custom-templates') {
+      const targetUrl = chrome.runtime.getURL('options.html#custom-templates-card');
+      void chrome.tabs.create({ url: targetUrl });
+    } else {
+      void chrome.runtime.openOptionsPage();
+    }
     sendResponse({ ok: true });
     return false;
+  }
+
+  if (req.type === 'GENERATE_CUSTOM_TEMPLATE') {
+    void (async () => {
+      try {
+        const settings = await loadSettings();
+        const profile = getActiveProfile(settings, req.profileId);
+        if (!isProfileConfigured(profile)) {
+          sendResponse({
+            ok: false,
+            error: '请先在上方配置并保存可用的 AI 模型（Base URL / API Key / 模型名），再用 AI 制作模板。'
+          });
+          return;
+        }
+        const result = await generateCustomPromptTemplateWithModel(profile, req.idea);
+        sendResponse(result);
+      } catch (err) {
+        sendResponse({
+          ok: false,
+          error: err instanceof Error ? err.message : String(err)
+        });
+      }
+    })();
+    return true;
   }
 
   if (req.type === 'GET_SETTINGS') {
