@@ -1,14 +1,13 @@
 import {
   ASR_PRESETS,
   ASR_RECOMMENDATIONS,
-  CUSTOM_PROMPT_PRESETS,
-  DEFAULT_CUSTOM_PROMPT,
   LOCAL_WHISPER_MODELS,
+  MAX_CUSTOM_TEMPLATES,
   PROVIDER_PRESETS,
   SUMMARY_MODE_GROUP_OPTIONS,
+  createCustomTemplateId,
   formatDefaultModeSummary,
   getAsrPresetById,
-  getCustomPromptPresetById,
   getDefaultSummaryModeForGroup,
   getPresetById,
   getSummaryModeGroupOption,
@@ -51,7 +50,9 @@ import {
 } from '../shared/budget';
 import type {
   AsrPresetId,
+  CustomPromptTemplate,
   ExtensionSettings,
+  GenerateCustomTemplateResult,
   LocalWhisperDownloadProgress,
   LocalWhisperInspectResult,
   ModelProfile,
@@ -181,6 +182,15 @@ export async function mountSettingsApp(
   let banner: { type: 'success' | 'error'; text: string } | null = null;
   let prefsBanner: { type: 'success' | 'error'; text: string } | null = null;
   let asrBanner: { type: 'success' | 'error'; text: string } | null = null;
+  let tplBanner: { type: 'success' | 'error'; text: string } | null = null;
+  let tplBuilderOpen = false;
+  let tplBuilderMode: 'ai' | 'manual' | 'edit' = 'ai';
+  let tplEditingId: string | null = null;
+  let tplDraftIdea = '';
+  let tplDraftLabel = '';
+  let tplDraftDesc = '';
+  let tplDraftPrompt = '';
+  let tplGenerating = false;
   let bannerTimer: number | null = null;
   let prefsBannerTimer: number | null = null;
 
@@ -465,13 +475,23 @@ export async function mountSettingsApp(
       const tempInput = container.querySelector<HTMLInputElement>('#temperature');
       const maxTokensInput = container.querySelector<HTMLInputElement>('#max-tokens');
       const maxCharsInput = container.querySelector<HTMLInputElement>('#max-content-chars');
-      const customPromptInput = container.querySelector<HTMLTextAreaElement>('#custom-prompt');
+      const ideaInput = container.querySelector<HTMLTextAreaElement>('#tpl-idea-input');
+      const tplNameInput = container.querySelector<HTMLInputElement>('#tpl-edit-name');
+      const tplDescInput = container.querySelector<HTMLInputElement>('#tpl-edit-desc');
+      const tplPromptInput = container.querySelector<HTMLTextAreaElement>('#tpl-edit-prompt');
+      if (ideaInput) tplDraftIdea = ideaInput.value;
+      if (tplNameInput) tplDraftLabel = tplNameInput.value;
+      if (tplDescInput) tplDraftDesc = tplDescInput.value;
+      if (tplPromptInput) tplDraftPrompt = tplPromptInput.value;
       const themeSelect = container.querySelector<HTMLSelectElement>('#theme-pref');
       const markersCheck = container.querySelector<HTMLInputElement>('#enable-markers');
       const sponsorCheck = container.querySelector<HTMLInputElement>('#detect-sponsor');
       const sponsorSkipCheck = container.querySelector<HTMLInputElement>('#enable-sponsor-skip');
       const commentCrossCheck = container.querySelector<HTMLInputElement>('#enable-comment-crosscheck');
       const browsePreviewCheck = container.querySelector<HTMLInputElement>('#enable-browse-preview');
+      const floatingChatCheck = container.querySelector<HTMLInputElement>('#enable-floating-chat');
+      const floatingChatOpacityInput = container.querySelector<HTMLInputElement>('#floating-chat-opacity');
+      const floatingChatAutoPauseCheck = container.querySelector<HTMLInputElement>('#floating-chat-auto-pause');
       const visualEvidenceCheck = container.querySelector<HTMLInputElement>('#enable-visual-evidence');
       const continuationModeSelect = container.querySelector<HTMLSelectElement>('#continuation-mode');
       const maxContinuationsSelect = container.querySelector<HTMLSelectElement>('#max-continuations');
@@ -503,13 +523,20 @@ export async function mountSettingsApp(
           settings.maxContentChars = parsedChars;
         }
       }
-      if (customPromptInput) settings.customPrompt = customPromptInput.value;
       if (themeSelect) settings.theme = themeSelect.value as ThemePreference;
       if (markersCheck) settings.enableProgressMarkers = markersCheck.checked;
       if (sponsorCheck) settings.detectSponsorSegments = sponsorCheck.checked;
       if (sponsorSkipCheck) settings.enableSponsorSkipPrompt = sponsorSkipCheck.checked;
       if (commentCrossCheck) settings.enableCommentCrossCheck = commentCrossCheck.checked;
       if (browsePreviewCheck) settings.enableBrowsePreview = browsePreviewCheck.checked;
+      if (floatingChatCheck) settings.enableFloatingChat = floatingChatCheck.checked;
+      if (floatingChatOpacityInput) {
+        const parsedPct = Number(floatingChatOpacityInput.value);
+        if (floatingChatOpacityInput.value.trim() !== '' && Number.isFinite(parsedPct)) {
+          settings.floatingChatIdleOpacity = Math.max(0.1, Math.min(1, Math.round(parsedPct) / 100));
+        }
+      }
+      if (floatingChatAutoPauseCheck) settings.floatingChatAutoPause = floatingChatAutoPauseCheck.checked;
       if (visualEvidenceCheck) settings.enableVisualEvidence = visualEvidenceCheck.checked;
       if (continuationModeSelect) {
         settings.continuationMode = continuationModeSelect.value === 'auto' ? 'auto' : 'off';
@@ -586,7 +613,8 @@ export async function mountSettingsApp(
     const defaultModeSummary = formatDefaultModeSummary(
       settings.defaultModeGroup,
       settings.defaultMode,
-      settings.customPromptPresetId
+      settings.customPromptPresetId,
+      settings.customTemplates
     );
     const isInitialDefaultMode =
       settings.defaultModeGroup === 'browse' && settings.defaultMode === 'standard';
@@ -866,12 +894,18 @@ export async function mountSettingsApp(
                   settings.defaultMode === 'custom'
                     ? `<div class="field">
                         <label class="field-label" for="default-custom-preset">默认自定义模板</label>
-                        <select id="default-custom-preset">
-                          ${CUSTOM_PROMPT_PRESETS.map(
-                            (presetItem) =>
-                              `<option value="${presetItem.id}" ${presetItem.id === settings.customPromptPresetId ? 'selected' : ''}>${escapeAttr(presetItem.label)} — ${escapeAttr(presetItem.shortDesc)}</option>`
-                          ).join('')}
-                        </select>
+                        ${
+                          settings.customTemplates.length > 0
+                            ? `<select id="default-custom-preset">
+                                ${settings.customTemplates
+                                  .map(
+                                    (tpl) =>
+                                      `<option value="${escapeAttr(tpl.id)}" ${tpl.id === settings.customPromptPresetId ? 'selected' : ''}>${escapeAttr(tpl.label)} — ${escapeAttr(tpl.shortDesc)}</option>`
+                                  )
+                                  .join('')}
+                              </select>`
+                            : `<p class="field-hint">还没有创建自定义模板。<button type="button" id="jump-custom-templates-btn" class="inline-link-btn">去下方制作模板</button></p>`
+                        }
                       </div>`
                     : ''
                 }
@@ -889,6 +923,51 @@ export async function mountSettingsApp(
                     : ''
                 }
               </div>
+
+              ${
+                mode === 'options'
+                  ? `<div class="mode-compare-wrap">
+                      <div class="mode-compare-head">模式功能对比</div>
+                      <table class="mode-compare-table" id="default-mode-compare-table">
+                        <thead>
+                          <tr>
+                            <th scope="col">使用场景</th>
+                            <th scope="col">分支模式</th>
+                            <th scope="col">具体功能说明</th>
+                            <th scope="col">操作</th>
+                          </tr>
+                        </thead>
+                        <tbody>
+                          ${SUMMARY_MODE_GROUP_OPTIONS.map((group) =>
+                            group.modes
+                              .map((opt, idx) => {
+                                const isDefault =
+                                  group.id === settings.defaultModeGroup &&
+                                  opt.id === settings.defaultMode;
+                                return `<tr class="${isDefault ? 'is-default' : ''}">
+                                  ${
+                                    idx === 0
+                                      ? `<th scope="rowgroup" rowspan="${group.modes.length}" class="mode-compare-group-cell is-${group.id}">${escapeAttr(group.label)}</th>`
+                                      : ''
+                                  }
+                                  <td class="mode-compare-name">${escapeAttr(opt.label)}</td>
+                                  <td class="mode-compare-desc">${escapeAttr(opt.shortDesc)}</td>
+                                  <td class="mode-compare-action">
+                                    ${
+                                      isDefault
+                                        ? '<span class="mode-compare-badge">当前默认</span>'
+                                        : `<button type="button" class="btn btn-sm mode-compare-set-btn" data-compare-group="${group.id}" data-compare-mode="${opt.id}">设为默认</button>`
+                                    }
+                                  </td>
+                                </tr>`;
+                              })
+                              .join('')
+                          ).join('')}
+                        </tbody>
+                      </table>
+                    </div>`
+                  : ''
+              }
 
               <div id="prefs-status-banner" class="status-banner"></div>
             </div>
@@ -941,6 +1020,39 @@ export async function mountSettingsApp(
                       <span class="toggle-sub">在 B 站首页/搜索/推荐卡片悬停显示「AI省流」图标，并在稍后再看/收藏夹页提供批量清库存日报</span>
                     </div>
                     <input id="enable-browse-preview" class="switch" type="checkbox" ${settings.enableBrowsePreview ? 'checked' : ''} />
+                  </div>
+
+                  <div class="toggle-row">
+                    <div class="toggle-text">
+                      <span class="toggle-title">独立提问悬浮窗（支持全屏置顶提问）</span>
+                      <span class="toggle-sub">在视频页右下角常驻极简「提问」悬浮球，原生全屏模式下仍可点击提问、截当前画面并拖动记忆位置（快捷键 Alt + Q）；开启后隐藏抽屉底部重复输入框，对话仍同步显示在抽屉正文；关闭可退回经典抽屉底栏</span>
+                    </div>
+                    <input id="enable-floating-chat" class="switch" type="checkbox" ${settings.enableFloatingChat ? 'checked' : ''} />
+                  </div>
+
+                  <div class="floating-chat-subsettings" ${settings.enableFloatingChat ? '' : 'hidden'}>
+                    <div class="field">
+                      <label class="field-label" for="floating-chat-opacity">
+                        <span>悬浮窗空闲不透明度（平时未点击时）</span>
+                        <span class="fc-opacity-preview-wrap">
+                          <span id="floating-chat-opacity-val" class="field-hint" style="font-variant-numeric: tabular-nums; font-weight: 700;">${Math.round(settings.floatingChatIdleOpacity * 100)}%</span>
+                          <span id="floating-chat-opacity-preview" class="fc-opacity-preview-pill" style="opacity: ${settings.floatingChatIdleOpacity};">提问</span>
+                        </span>
+                      </label>
+                      <div class="fc-range-row">
+                        <span class="field-hint">更透明 10%</span>
+                        <input id="floating-chat-opacity" class="fc-range-input" type="range" min="10" max="100" step="5" value="${Math.round(settings.floatingChatIdleOpacity * 100)}" />
+                        <span class="field-hint">更实心 100%</span>
+                      </div>
+                    </div>
+
+                    <div class="toggle-row" style="border-bottom: none; padding-bottom: 0;">
+                      <div class="toggle-text">
+                        <span class="toggle-title">提问时自动暂停视频</span>
+                        <span class="toggle-sub">展开悬浮窗、聚焦输入框或开始输入追问时，若视频正在播放则自动暂停；发送提问或收起浮窗后自动恢复播放</span>
+                      </div>
+                      <input id="floating-chat-auto-pause" class="switch" type="checkbox" ${settings.floatingChatAutoPause ? 'checked' : ''} />
+                    </div>
                   </div>
 
                   <div class="toggle-row">
@@ -1300,20 +1412,121 @@ export async function mountSettingsApp(
                   </div>
                 </section>
 
-                <section class="card">
+                <section class="card" id="custom-templates-card">
                   <div class="card-header">
                     <div>
-                      <h2 class="card-title">自定义总结提示词（Prompt）</h2>
-                      <p class="card-desc">在「正常刷视频模式 → 自定义总结」或「学习模式 → 自定义模式」中，都可点选 4 种模板；下方文本只供「我的提示词」使用。当前保存的模板：${escapeAttr(getCustomPromptPresetById(settings.customPromptPresetId).label)}${settings.customPromptPresetId !== 'mine' ? '（使用内置模板，不读取下方文本）' : ''}。时间戳与材料边界约束仍会自动附加。</p>
+                      <h2 class="card-title">自定义总结模板</h2>
+                      <p class="card-desc">自定义模式不再强加内置模板，由你按需添加（最多 ${MAX_CUSTOM_TEMPLATES} 个）。输入一句粗略想法，即可用 AI 生成精准提示词并二次编辑；时间戳与材料边界约束仍会自动附加。</p>
                     </div>
-                    <button type="button" id="reset-prompt-btn" class="btn btn-sm">恢复默认</button>
+                    <div class="actions-right">
+                      <button type="button" id="tpl-open-manual-btn" class="btn btn-sm">手动新建</button>
+                      <button type="button" id="tpl-open-ai-btn" class="btn btn-primary btn-sm">
+                        <svg viewBox="0 0 24 24" width="13" height="13" fill="currentColor" aria-hidden="true" style="margin-right:4px;vertical-align:-2px;"><path d="M12 2.75C12.55 7.45 14.55 9.45 19.25 10C14.55 10.55 12.55 12.55 12 17.25C11.45 12.55 9.45 10.55 4.75 10C9.45 9.45 11.45 7.45 12 2.75Z"/></svg>
+                        制作模板
+                      </button>
+                    </div>
                   </div>
-                  <div class="field">
-                    <textarea id="custom-prompt">${escapeAttr(settings.customPrompt)}</textarea>
-                  </div>
-                  <div class="actions-row">
-                    <span class="field-hint">修改后请点击右侧保存生效</span>
-                    <button type="button" id="save-all-btn" class="btn btn-primary">保存全部设置</button>
+
+                  ${
+                    tplBanner
+                      ? `<div class="status-banner visible ${tplBanner.type === 'success' ? 'success' : 'error'}" id="tpl-status-banner">${escapeAttr(tplBanner.text)}</div>`
+                      : '<div class="status-banner" id="tpl-status-banner"></div>'
+                  }
+
+                  ${
+                    tplBuilderOpen
+                      ? `<div class="tpl-builder-panel" id="tpl-builder-panel">
+                          <div class="tpl-builder-head">
+                            <strong>${
+                              tplBuilderMode === 'edit'
+                                ? '编辑自定义模板'
+                                : tplBuilderMode === 'ai'
+                                  ? 'AI 制作自定义模板'
+                                  : '手动新建自定义模板'
+                            }</strong>
+                            <span class="field-hint">${
+                              tplBuilderMode === 'manual'
+                                ? '也可在下方填写想法，让 AI 帮你扩写优化'
+                                : '生成后可自由二次编辑，精确修改每一句要求'
+                            }</span>
+                          </div>
+
+                          <div class="field">
+                            <label class="field-label" for="tpl-idea-input">
+                              <span>粗略想法（交给 AI 扩写为精准提示词）</span>
+                              <span class="field-hint">使用当前主配置模型：${escapeAttr(profile.model || '未配置模型')}</span>
+                            </label>
+                            <textarea id="tpl-idea-input" rows="2" placeholder="例如：用通俗比喻总结硬核科技视频，重点标出反常识结论、避坑点和参数对比表，最后给 3 条行动建议">${escapeAttr(tplDraftIdea)}</textarea>
+                            <div class="tpl-idea-actions">
+                              <button type="button" id="tpl-ai-generate-btn" class="btn btn-primary btn-sm" ${tplGenerating ? 'disabled' : ''}>
+                                ${tplGenerating ? '正在生成精准提示词…' : tplDraftPrompt.trim() ? '根据想法重新生成' : '生成精准提示词'}
+                              </button>
+                            </div>
+                          </div>
+
+                          <div class="tpl-editor-divider"></div>
+
+                          <div class="field-grid field-grid-2">
+                            <div class="field">
+                              <label class="field-label" for="tpl-edit-name">模板名称（显示在抽屉按钮上）</label>
+                              <input id="tpl-edit-name" type="text" maxlength="40" value="${escapeAttr(tplDraftLabel)}" placeholder="例如：通俗拆解 + 避坑表" />
+                            </div>
+                            <div class="field">
+                              <label class="field-label" for="tpl-edit-desc">一句话简介（悬停提示）</label>
+                              <input id="tpl-edit-desc" type="text" maxlength="120" value="${escapeAttr(tplDraftDesc)}" placeholder="例如：用比喻讲清技术原理，并整理避坑点与对比表" />
+                            </div>
+                          </div>
+
+                          <div class="field">
+                            <label class="field-label" for="tpl-edit-prompt">
+                              <span>精准提示词正文（可二次编辑精确修改）</span>
+                              <span class="field-hint">保存后立即同步到所有 B 站标签页</span>
+                            </label>
+                            <textarea id="tpl-edit-prompt" rows="9" placeholder="在这里输入或修改 AI 生成的精准提示词…">${escapeAttr(tplDraftPrompt)}</textarea>
+                          </div>
+
+                          <div class="actions-row">
+                            <span class="field-hint">无需重复写时间戳规则与安全边界，扩展会自动附加</span>
+                            <div class="actions-right">
+                              <button type="button" id="tpl-cancel-btn" class="btn btn-sm">取消</button>
+                              <button type="button" id="tpl-save-btn" class="btn btn-primary">保存模板</button>
+                            </div>
+                          </div>
+                        </div>`
+                      : ''
+                  }
+
+                  <div class="tpl-list" id="custom-templates-list">
+                    ${
+                      settings.customTemplates.length === 0
+                        ? `<div class="tpl-empty">
+                            <p>还没有自定义模板。点击右上角「<strong>制作模板</strong>」输入粗略想法，即可自动生成精准提示词并二次编辑。</p>
+                          </div>`
+                        : settings.customTemplates
+                            .map((tpl) => {
+                              const isCurrent = tpl.id === settings.customPromptPresetId;
+                              return `<div class="tpl-item ${isCurrent ? 'is-current' : ''}" data-tpl-id="${escapeAttr(tpl.id)}">
+                                <div class="tpl-item-main">
+                                  <div class="tpl-item-head">
+                                    <strong>${escapeAttr(tpl.label)}</strong>
+                                    ${isCurrent ? '<span class="tpl-item-badge">当前默认</span>' : ''}
+                                  </div>
+                                  <p class="tpl-item-desc">${escapeAttr(tpl.shortDesc)}</p>
+                                  <pre class="tpl-item-preview">${escapeAttr(tpl.prompt.slice(0, 180))}${tpl.prompt.length > 180 ? '…' : ''}</pre>
+                                </div>
+                                <div class="tpl-item-actions">
+                                  ${
+                                    isCurrent
+                                      ? ''
+                                      : `<button type="button" class="btn btn-sm" data-tpl-action="use" data-tpl-id="${escapeAttr(tpl.id)}">设为默认</button>`
+                                  }
+                                  <button type="button" class="btn btn-sm" data-tpl-action="edit" data-tpl-id="${escapeAttr(tpl.id)}">编辑</button>
+                                  <button type="button" class="btn btn-sm btn-danger-ghost" data-tpl-action="delete" data-tpl-id="${escapeAttr(tpl.id)}">删除</button>
+                                </div>
+                              </div>`;
+                            })
+                            .join('')
+                    }
                   </div>
                 </section>
 
@@ -1836,7 +2049,12 @@ export async function mountSettingsApp(
           .join('');
         modeSelect.value = nextMode;
       }
-      const summaryLabel = formatDefaultModeSummary(nextGroup, nextMode, settings.customPromptPresetId);
+      const summaryLabel = formatDefaultModeSummary(
+        nextGroup,
+        nextMode,
+        settings.customPromptPresetId,
+        settings.customTemplates
+      );
       void persistCurrent(
         customTip || `已设为默认：${summaryLabel}（已同步到 B 站标签页）。`,
         'prefs'
@@ -1864,10 +2082,49 @@ export async function mountSettingsApp(
       const summaryLabel = formatDefaultModeSummary(
         settings.defaultModeGroup,
         settings.defaultMode,
-        settings.customPromptPresetId
+        settings.customPromptPresetId,
+        settings.customTemplates
       );
       void persistCurrent(`已设为默认：${summaryLabel}（已同步到 B 站标签页）。`, 'prefs').then((ok) => {
         if (ok) render();
+      });
+    });
+
+    container.querySelector('#jump-custom-templates-btn')?.addEventListener('click', () => {
+      const card = container.querySelector<HTMLElement>('#custom-templates-card');
+      if (!card) return;
+      card.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      card.classList.remove('is-flash');
+      void card.offsetWidth;
+      card.classList.add('is-flash');
+    });
+
+    container.querySelectorAll<HTMLButtonElement>('.mode-compare-set-btn[data-compare-group][data-compare-mode]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const nextGroup = normalizeSummaryModeGroup(btn.dataset.compareGroup);
+        const rawMode = btn.dataset.compareMode as SummaryMode;
+        const nextMode = isSummaryModeInGroup(nextGroup, rawMode)
+          ? rawMode
+          : getDefaultSummaryModeForGroup(nextGroup);
+        const groupSelect = container.querySelector<HTMLSelectElement>('#default-mode-group');
+        if (groupSelect) groupSelect.value = nextGroup;
+        const modeSelect = container.querySelector<HTMLSelectElement>('#default-mode');
+        if (modeSelect) {
+          modeSelect.innerHTML = getSummaryModeOptionsForGroup(nextGroup)
+            .map((opt) => `<option value="${opt.id}">${escapeAttr(opt.label)} — ${escapeAttr(opt.shortDesc)}</option>`)
+            .join('');
+          modeSelect.value = nextMode;
+        }
+        syncFormToState();
+        const summaryLabel = formatDefaultModeSummary(
+          nextGroup,
+          nextMode,
+          settings.customPromptPresetId,
+          settings.customTemplates
+        );
+        void persistCurrent(`已设为默认：${summaryLabel}（已同步到 B 站标签页）。`, 'prefs').then((ok) => {
+          if (ok) render();
+        });
       });
     });
 
@@ -1876,7 +2133,8 @@ export async function mountSettingsApp(
       const summaryLabel = formatDefaultModeSummary(
         settings.defaultModeGroup,
         settings.defaultMode,
-        settings.customPromptPresetId
+        settings.customPromptPresetId,
+        settings.customTemplates
       );
       void persistCurrent(`已更新默认自定义模板：${summaryLabel}。`, 'prefs').then((ok) => {
         if (ok) render();
@@ -1905,6 +2163,33 @@ export async function mountSettingsApp(
 
     container.querySelector('#enable-browse-preview')?.addEventListener('change', () => {
       void persistCurrent('播放页外防标题党与清库存助手开关已保存。', 'prefs');
+    });
+
+    container.querySelector('#enable-floating-chat')?.addEventListener('change', () => {
+      const check = container.querySelector<HTMLInputElement>('#enable-floating-chat');
+      const sub = container.querySelector<HTMLElement>('.floating-chat-subsettings');
+      if (sub && check) sub.hidden = !check.checked;
+      void persistCurrent('独立提问悬浮窗开关已保存。', 'prefs');
+    });
+
+    const fcOpacityInput = container.querySelector<HTMLInputElement>('#floating-chat-opacity');
+    if (fcOpacityInput) {
+      const updatePreview = () => {
+        const pct = Math.max(10, Math.min(100, Math.round(Number(fcOpacityInput.value) || 45)));
+        const valEl = container.querySelector<HTMLElement>('#floating-chat-opacity-val');
+        const previewEl = container.querySelector<HTMLElement>('#floating-chat-opacity-preview');
+        if (valEl) valEl.textContent = `${pct}%`;
+        if (previewEl) previewEl.style.opacity = String(pct / 100);
+      };
+      fcOpacityInput.addEventListener('input', updatePreview);
+      fcOpacityInput.addEventListener('change', () => {
+        updatePreview();
+        void persistCurrent('提问悬浮窗空闲透明度已保存。', 'prefs');
+      });
+    }
+
+    container.querySelector('#floating-chat-auto-pause')?.addEventListener('change', () => {
+      void persistCurrent('提问悬浮窗自动暂停设置已保存。', 'prefs');
     });
 
     container.querySelector('#continuation-mode')?.addEventListener('change', () => {
@@ -1955,12 +2240,202 @@ export async function mountSettingsApp(
       void persistCurrent('外观偏好已更新。', 'prefs');
     });
 
-    container.querySelector('#reset-prompt-btn')?.addEventListener('click', () => {
-      const textarea = container.querySelector<HTMLTextAreaElement>('#custom-prompt');
-      if (textarea) {
-        textarea.value = DEFAULT_CUSTOM_PROMPT;
-        settings.customPrompt = DEFAULT_CUSTOM_PROMPT;
-        setBanner('success', '已恢复默认提示词模板，请点击保存。', 2600);
+    const openTemplateBuilder = (builderMode: 'ai' | 'manual' | 'edit', tpl?: CustomPromptTemplate) => {
+      if (builderMode !== 'edit' && settings.customTemplates.length >= MAX_CUSTOM_TEMPLATES) {
+        tplBanner = { type: 'error', text: `最多保存 ${MAX_CUSTOM_TEMPLATES} 个自定义模板，请先删除不需要的模板。` };
+        render();
+        return;
+      }
+      tplBanner = null;
+      tplBuilderOpen = true;
+      tplBuilderMode = builderMode;
+      tplEditingId = tpl?.id ?? null;
+      tplDraftIdea = '';
+      tplDraftLabel = tpl?.label ?? '';
+      tplDraftDesc = tpl?.shortDesc ?? '';
+      tplDraftPrompt = tpl?.prompt ?? '';
+      render();
+      const focusTarget =
+        builderMode === 'ai'
+          ? container.querySelector<HTMLElement>('#tpl-idea-input')
+          : container.querySelector<HTMLElement>('#tpl-edit-name');
+      focusTarget?.focus({ preventScroll: false });
+    };
+
+    container.querySelector('#tpl-open-ai-btn')?.addEventListener('click', () => {
+      openTemplateBuilder('ai');
+    });
+
+    container.querySelector('#tpl-open-manual-btn')?.addEventListener('click', () => {
+      openTemplateBuilder('manual');
+    });
+
+    container.querySelector('#tpl-cancel-btn')?.addEventListener('click', () => {
+      tplBuilderOpen = false;
+      tplEditingId = null;
+      tplDraftIdea = '';
+      tplDraftLabel = '';
+      tplDraftDesc = '';
+      tplDraftPrompt = '';
+      tplBanner = null;
+      render();
+    });
+
+    container.querySelector('#tpl-ai-generate-btn')?.addEventListener('click', async () => {
+      if (tplGenerating) return;
+      syncFormToState();
+      const idea = tplDraftIdea.trim();
+      if (!idea) {
+        tplBanner = { type: 'error', text: '请先输入你的粗略想法，再点击生成。' };
+        render();
+        container.querySelector<HTMLTextAreaElement>('#tpl-idea-input')?.focus();
+        return;
+      }
+      const activeProf = getActiveProfile(settings);
+      const insecure = insecureEndpointReason(activeProf.baseUrl);
+      if (!activeProf.baseUrl.trim() || !activeProf.model.trim()) {
+        tplBanner = { type: 'error', text: '请先在页面上方配置并保存可用的 AI 模型，再用 AI 制作模板。' };
+        render();
+        return;
+      }
+      if (insecure) {
+        tplBanner = { type: 'error', text: insecure };
+        render();
+        return;
+      }
+      const access = await requestHostAccess(permissionPatternsForUrls([activeProf.baseUrl]));
+      if (!access.granted) {
+        tplBanner = { type: 'error', text: formatHostAccessError('调用模型制作模板', access) };
+        render();
+        return;
+      }
+      tplGenerating = true;
+      tplBanner = null;
+      render();
+      try {
+        const res = (await chrome.runtime.sendMessage({
+          type: 'GENERATE_CUSTOM_TEMPLATE',
+          idea,
+          profileId: settings.activeProfileId
+        })) as GenerateCustomTemplateResult | undefined;
+        if (!res?.ok || !res.template) {
+          tplBanner = {
+            type: 'error',
+            text: res?.error || '生成失败，请检查模型配置或稍后重试。'
+          };
+        } else {
+          tplDraftLabel = res.template.label;
+          tplDraftDesc = res.template.shortDesc;
+          tplDraftPrompt = res.template.prompt;
+          tplBanner = {
+            type: 'success',
+            text: `已用 ${res.modelLabel || activeProf.model} 生成精准提示词！请在下方二次编辑确认后点击「保存模板」。`
+          };
+        }
+      } catch (err) {
+        tplBanner = {
+          type: 'error',
+          text: `调用后台生成模板失败：${errorText(err, '请稍后重试。')}`
+        };
+      } finally {
+        tplGenerating = false;
+        render();
+        container.querySelector<HTMLTextAreaElement>('#tpl-edit-prompt')?.focus({ preventScroll: false });
+      }
+    });
+
+    container.querySelector('#tpl-save-btn')?.addEventListener('click', async () => {
+      syncFormToState();
+      const label = tplDraftLabel.trim().slice(0, 40);
+      const shortDesc = tplDraftDesc.trim().slice(0, 120) || '用户自定义总结模板';
+      const prompt = tplDraftPrompt.trim().slice(0, 8000);
+      if (!label) {
+        tplBanner = { type: 'error', text: '请填写模板名称。' };
+        render();
+        container.querySelector<HTMLInputElement>('#tpl-edit-name')?.focus();
+        return;
+      }
+      if (!prompt) {
+        tplBanner = { type: 'error', text: '请填写精准提示词正文（或先用 AI 生成）。' };
+        render();
+        container.querySelector<HTMLTextAreaElement>('#tpl-edit-prompt')?.focus();
+        return;
+      }
+      const now = Date.now();
+      let savedId: string;
+      const nextList = settings.customTemplates.slice();
+      if (tplEditingId) {
+        const idx = nextList.findIndex((item) => item.id === tplEditingId);
+        if (idx >= 0) {
+          nextList[idx] = { ...nextList[idx], label, shortDesc, prompt, updatedAt: now };
+          savedId = nextList[idx].id;
+        } else {
+          savedId = createCustomTemplateId();
+          nextList.push({ id: savedId, label, shortDesc, prompt, createdAt: now, updatedAt: now });
+        }
+      } else {
+        savedId = createCustomTemplateId();
+        nextList.push({ id: savedId, label, shortDesc, prompt, createdAt: now, updatedAt: now });
+      }
+      settings.customTemplates = nextList;
+      if (!settings.customPromptPresetId || nextList.length === 1) {
+        settings.customPromptPresetId = savedId;
+      }
+      try {
+        await commitSettings();
+        tplBuilderOpen = false;
+        tplEditingId = null;
+        tplDraftIdea = '';
+        tplDraftLabel = '';
+        tplDraftDesc = '';
+        tplDraftPrompt = '';
+        tplBanner = { type: 'success', text: `已保存模板「${label}」，并已同步到 B 站标签页。` };
+      } catch (err) {
+        tplBanner = { type: 'error', text: `保存模板失败：${errorText(err, '请稍后重试。')}` };
+      }
+      render();
+    });
+
+    container.querySelector('#custom-templates-list')?.addEventListener('click', async (e) => {
+      const btn = (e.target as HTMLElement | null)?.closest<HTMLButtonElement>('[data-tpl-action]');
+      if (!btn) return;
+      const action = btn.dataset.tplAction;
+      const tplId = btn.dataset.tplId || '';
+      const tpl = settings.customTemplates.find((item) => item.id === tplId);
+      if (!tpl) return;
+      if (action === 'edit') {
+        openTemplateBuilder('edit', tpl);
+        return;
+      }
+      if (action === 'use') {
+        settings.customPromptPresetId = tpl.id;
+        try {
+          await commitSettings();
+          tplBanner = { type: 'success', text: `已将「${tpl.label}」设为默认自定义模板。` };
+        } catch (err) {
+          tplBanner = { type: 'error', text: `更新默认模板失败：${errorText(err, '请稍后重试。')}` };
+        }
+        render();
+        return;
+      }
+      if (action === 'delete') {
+        if (!window.confirm(`确定删除自定义模板「${tpl.label}」吗？`)) return;
+        const nextList = settings.customTemplates.filter((item) => item.id !== tpl.id);
+        settings.customTemplates = nextList;
+        if (settings.customPromptPresetId === tpl.id) {
+          settings.customPromptPresetId = nextList[0]?.id ?? '';
+        }
+        try {
+          await commitSettings();
+          if (tplEditingId === tpl.id) {
+            tplBuilderOpen = false;
+            tplEditingId = null;
+          }
+          tplBanner = { type: 'success', text: `已删除模板「${tpl.label}」。` };
+        } catch (err) {
+          tplBanner = { type: 'error', text: `删除模板失败：${errorText(err, '请稍后重试。')}` };
+        }
+        render();
       }
     });
 
@@ -2235,6 +2710,15 @@ export async function mountSettingsApp(
     settings = normalizeSettings({ ...incoming, ...dirty });
     render();
   });
+  if (mode === 'options' && window.location.hash === '#custom-templates-card') {
+    const card = container.querySelector<HTMLElement>('#custom-templates-card');
+    if (card) {
+      card.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      card.classList.remove('is-flash');
+      void card.offsetWidth;
+      card.classList.add('is-flash');
+    }
+  }
   if (mode === 'options' && settings.asr.presetId === 'local') {
     void inspectLocalWhisperModels({ silent: true });
   }
