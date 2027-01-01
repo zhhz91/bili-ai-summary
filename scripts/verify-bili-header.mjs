@@ -679,39 +679,50 @@ async function testSummaryTocNavigation() {
     const initialToc = await page.evaluate(() => {
       const host = document.getElementById('bili-ai-summary-drawer-host');
       const shadow = host?.shadowRoot;
-      const bar = shadow?.getElementById('drawer-toc-bar');
-      const toggle = shadow?.getElementById('drawer-toc-toggle');
+      const toggle = shadow?.getElementById('drawer-nav-ear');
       const body = shadow?.getElementById('drawer-body');
-      const chips = shadow ? Array.from(shadow.querySelectorAll('#drawer-toc-chips .toc-chip')) : [];
-      const stats = shadow?.getElementById('drawer-top-stats');
+      const popItems = shadow ? Array.from(shadow.querySelectorAll('#drawer-nav-popover .toc-item')) : [];
+      const stats = shadow?.getElementById('drawer-footer-stats');
+      const tabsWrap = shadow?.querySelector('.footer-tab-group');
       const topBtn = shadow?.getElementById('drawer-toc-top');
-      const editBtn = shadow?.querySelector('#drawer-footer-actions [data-action="start-edit"]');
+      const regenBtn = shadow?.querySelector('#drawer-footer-actions [data-action="regenerate"]');
+      const moreBtn = shadow?.getElementById('drawer-footer-more-btn');
+      const tabsRect = tabsWrap?.getBoundingClientRect();
+      const statsRect = stats?.getBoundingClientRect();
       const topRect = topBtn?.getBoundingClientRect();
-      const editRect = editBtn?.getBoundingClientRect();
+      const regenRect = regenBtn?.getBoundingClientRect();
+      const moreRect = moreBtn?.getBoundingClientRect();
       return {
-        barVisible: Boolean(bar?.classList.contains('visible')),
+        hasHorizontalChipBar: Boolean(shadow?.getElementById('drawer-toc-bar')),
+        hasControlBar: Boolean(shadow?.querySelector('.control-bar')),
+        hasThemeBtn: Boolean(shadow?.getElementById('drawer-theme-btn')),
+        tabsInFooter: Boolean(shadow?.querySelector('.drawer-footer .footer-tab-group')),
         toggleText: toggle?.textContent?.trim() || '',
-        chipCount: chips.length,
-        chipTexts: chips.map((c) => c.textContent?.trim()),
+        itemCount: popItems.length,
+        itemTexts: popItems.map((c) => c.textContent?.trim()),
         statsText: stats?.textContent?.trim() || '',
-        statsInControlBar: Boolean(shadow?.querySelector('.control-bar #drawer-top-stats')),
+        statsInFooter: Boolean(shadow?.querySelector('.drawer-footer #drawer-footer-stats')),
+        statsBetweenControls: Boolean(tabsRect && statsRect && topRect && statsRect.left >= tabsRect.right - 1 && statsRect.right <= topRect.left + 1),
         topInFooter: Boolean(shadow?.querySelector('.drawer-footer #drawer-toc-top')),
-        topLeftOfEdit: Boolean(topRect && editRect && topRect.left < editRect.left && Math.abs(topRect.top - editRect.top) <= 2),
+        topLeftOfRegen: Boolean(topRect && regenRect && moreRect && topRect.left < regenRect.left && regenRect.left < moreRect.left && Math.abs(topRect.top - regenRect.top) <= 2),
         bodyScrollHeight: body?.scrollHeight || 0,
         bodyClientHeight: body?.clientHeight || 0,
         bodyScrollTop: body?.scrollTop || 0
       };
     });
 
-    assert(initialToc.barVisible, '长总结抽屉未显示章节目录导航栏');
-    assert(initialToc.chipCount >= 6, `章节数量异常: ${JSON.stringify(initialToc)}`);
+    assert(!initialToc.hasHorizontalChipBar, '横向章节胶囊栏应已移除（避免与左侧目录重复）');
+    assert(!initialToc.hasControlBar, '顶部空控制条应已移除');
+    assert(!initialToc.hasThemeBtn, '底栏暗色/白色切换按钮应已移除（统一到扩展设置页）');
+    assert(initialToc.tabsInFooter, `视图切换标签应位于底栏左侧: ${JSON.stringify(initialToc)}`);
+    assert(initialToc.itemCount >= 6, `左侧目录章节数量异常: ${JSON.stringify(initialToc)}`);
     assert(
-      initialToc.statsInControlBar && /\d+\s*字/.test(initialToc.statsText),
-      `字数/token 统计未显示在模式选择上方的控制条: ${JSON.stringify(initialToc)}`
+      initialToc.statsInFooter && initialToc.statsBetweenControls && /\d+\s*字/.test(initialToc.statsText),
+      `字数/token 统计未位于底栏中间（标签与回顶按钮之间）: ${JSON.stringify(initialToc)}`
     );
     assert(
-      initialToc.topInFooter && initialToc.topLeftOfEdit,
-      `回到顶部未位于底栏编辑按钮左侧: ${JSON.stringify(initialToc)}`
+      initialToc.topInFooter && initialToc.topLeftOfRegen,
+      `回到顶部未位于底栏重新生成左侧: ${JSON.stringify(initialToc)}`
     );
     assert(
       initialToc.bodyScrollHeight > initialToc.bodyClientHeight + 300,
@@ -719,12 +730,12 @@ async function testSummaryTocNavigation() {
     );
 
     // 3. 点击「目录」按钮展开完整多级章节大纲浮层并截图
-    await page.locator('#drawer-toc-toggle').click();
+    await page.locator('#drawer-nav-ear').click();
     await page.waitForTimeout(300);
 
     const popOpenState = await page.evaluate(() => {
       const shadow = document.getElementById('bili-ai-summary-drawer-host')?.shadowRoot;
-      const pop = shadow?.getElementById('drawer-toc-popover');
+      const pop = shadow?.getElementById('drawer-nav-popover');
       const items = pop ? Array.from(pop.querySelectorAll('.toc-item')) : [];
       return {
         open: Boolean(pop?.classList.contains('open')),
@@ -739,15 +750,15 @@ async function testSummaryTocNavigation() {
 
     // 4. 点击目录中最后一项（评论区课代表 & 勘误辟谣），验证抽屉内部精准滚动且外层主页面未偏移
     const outerYBefore = await page.evaluate(() => window.scrollY);
-    await page.locator('#drawer-toc-popover .toc-item').last().click();
+    await page.locator('#drawer-nav-popover .toc-item').last().click();
     await page.waitForTimeout(750);
 
     const afterJump = await page.evaluate(() => {
       const shadow = document.getElementById('bili-ai-summary-drawer-host')?.shadowRoot;
-      const pop = shadow?.getElementById('drawer-toc-popover');
+      const pop = shadow?.getElementById('drawer-nav-popover');
       const body = shadow?.getElementById('drawer-body');
       const topBtn = shadow?.getElementById('drawer-toc-top');
-      const activeChip = shadow?.querySelector('#drawer-toc-chips .toc-chip.active');
+      const activeItem = shadow?.querySelector('#drawer-nav-popover .toc-item.active');
       const headings = body ? Array.from(body.querySelectorAll('.markdown-body h2, .markdown-body h3')) : [];
       const lastHeading = headings[headings.length - 1];
       const relTop =
@@ -760,7 +771,7 @@ async function testSummaryTocNavigation() {
         bodyScrollTop: Math.round(body?.scrollTop || 0),
         lastHeadingRelTop: relTop,
         topBtnScrolled: Boolean(topBtn?.classList.contains('scrolled')),
-        activeChipText: activeChip?.textContent?.trim() || ''
+        activeItemText: activeItem?.textContent?.trim() || ''
       };
     });
 
@@ -775,8 +786,8 @@ async function testSummaryTocNavigation() {
     );
     assert(afterJump.topBtnScrolled, '向下滚动后回到顶部按钮未激活');
     assert(
-      afterJump.activeChipText.includes('末章定位'),
-      `点击末节后高亮胶囊未停留在目标章节: activeChipText=${afterJump.activeChipText}`
+      afterJump.activeItemText.includes('末章定位'),
+      `点击末节后左侧目录高亮未停留在目标章节: activeItemText=${afterJump.activeItemText}`
     );
 
     // 5. 长笔记向下跳转后顶部栏会自动收起；此时底栏的「↑ 回到顶部」仍应可见可点，
@@ -798,38 +809,42 @@ async function testSummaryTocNavigation() {
     }
     assert(scrollTopAfterBack <= 10, `点击回到顶部后未回到顶部: scrollTop=${scrollTopAfterBack}`);
 
-    // 6. 顺带触发「分享海报」检查按钮布局与下载链路。
+    // 6. 打开「更多 ▾」菜单并触发「分享海报」检查按钮布局与下载链路。
     // 这里导出的是明确标注的合成测试数据，文件名也带 fixture，不能用于验收海报正文质量。
+    await page.locator('#drawer-footer-more-btn').click();
+    await page.waitForTimeout(160);
     const posterButtonLayout = await page.evaluate(() => {
       const shadow = document.getElementById('bili-ai-summary-drawer-host')?.shadowRoot;
+      const root = shadow?.querySelector('.drawer-root');
       const footer = shadow?.querySelector('.drawer-footer');
-      const actions = shadow?.querySelector('.footer-actions');
-      const btn = shadow?.querySelector('[data-action="export-poster"]');
-      if (!footer || !actions || !btn) return null;
+      const menu = shadow?.getElementById('drawer-footer-more-menu');
+      const btn = menu?.querySelector('[data-action="export-poster"]');
+      if (!root || !footer || !menu || !btn) return null;
+      const rootRect = root.getBoundingClientRect();
       const footerRect = footer.getBoundingClientRect();
-      const actionsRect = actions.getBoundingClientRect();
+      const menuRect = menu.getBoundingClientRect();
       const btnRect = btn.getBoundingClientRect();
       const btnStyle = getComputedStyle(btn);
       return {
         label: btn.textContent?.trim() || '',
-        buttonCount: actions.querySelectorAll('button[data-action]').length,
-        visible: btnRect.width > 0 && btnRect.height > 0 && btnStyle.display !== 'none' && btnStyle.visibility !== 'hidden',
-        insideFooter:
-          btnRect.left >= footerRect.left - 1 &&
-          btnRect.right <= footerRect.right + 1 &&
-          btnRect.top >= footerRect.top - 1 &&
-          btnRect.bottom <= footerRect.bottom + 1,
-        actionsFit: actionsRect.left >= footerRect.left - 1 && actionsRect.right <= footerRect.right + 1
+        menuOpen: !menu.hidden && menuRect.width > 0 && menuRect.height > 0,
+        menuAboveFooter: menuRect.bottom <= footerRect.top + 2,
+        menuInsideRoot: menuRect.left >= rootRect.left - 1 && menuRect.right <= rootRect.right + 1 && menuRect.top >= rootRect.top - 1,
+        itemCount: menu.querySelectorAll('button[data-action]').length,
+        visible: btnRect.width > 0 && btnRect.height > 0 && btnStyle.display !== 'none' && btnStyle.visibility !== 'hidden'
       };
     });
     assert(
-      posterButtonLayout?.label === '分享海报' && posterButtonLayout.visible && posterButtonLayout.insideFooter && posterButtonLayout.actionsFit,
-      `分享海报按钮缺失或溢出底部操作栏: ${JSON.stringify(posterButtonLayout)}`
+      posterButtonLayout?.label === '分享海报' && posterButtonLayout.menuOpen && posterButtonLayout.menuAboveFooter && posterButtonLayout.menuInsideRoot && posterButtonLayout.itemCount === 4 && posterButtonLayout.visible,
+      `更多菜单或分享海报按钮布局异常: ${JSON.stringify(posterButtonLayout)}`
     );
+
+    const shotMoreOpen = path.join(artifactDir, 'e2e-summary-toc-fixture-more-open.png');
+    await page.screenshot({ path: shotMoreOpen, fullPage: false });
 
     const [posterDownload] = await Promise.all([
       page.waitForEvent('download', { timeout: 20000 }),
-      page.locator('[data-action="export-poster"]').click()
+      page.locator('#drawer-footer-more-menu [data-action="export-poster"]').click()
     ]);
     const shotPoster = path.join(artifactDir, 'e2e-summary-toc-fixture-poster.png');
     await posterDownload.saveAs(shotPoster);
@@ -954,10 +969,14 @@ async function testRealHistoryPoster() {
     const shotDrawer = path.join(artifactDir, 'e2e-real-history-drawer.png');
     await page.screenshot({ path: shotDrawer, fullPage: false });
 
-    // 4. 实际点击 UI 导出并校验下载文件（写回主海报产物路径，替换旧合成垃圾截图）。
+    // 4. 打开「更多 ▾」菜单并实际点击 UI 导出，校验下载文件（写回主海报产物路径）。
+    await page.locator('#drawer-footer-more-btn').click();
+    await page.waitForTimeout(160);
+    const shotRealMoreOpen = path.join(artifactDir, 'e2e-real-history-more-open.png');
+    await page.screenshot({ path: shotRealMoreOpen, fullPage: false });
     const [posterDownload] = await Promise.all([
       page.waitForEvent('download', { timeout: 20000 }),
-      page.locator('[data-action="export-poster"]').click()
+      page.locator('#drawer-footer-more-menu [data-action="export-poster"]').click()
     ]);
     const shotPoster = path.join(artifactDir, 'e2e-summary-poster.png');
     await posterDownload.saveAs(shotPoster);

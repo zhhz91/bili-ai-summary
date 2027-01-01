@@ -400,13 +400,14 @@ try {
       const drawer = root.querySelector('.drawer-root');
       const body = root.querySelector('#drawer-body');
       const chatBar = root.querySelector('#drawer-chat-bar');
+      const floatingRoot = document.querySelector('#bili-ai-floating-chat-host')?.shadowRoot;
+      const floatingPill = floatingRoot?.querySelector('#fc-pill');
       return {
-        mode: root.querySelector('#drawer-mode-select')?.value || '',
+        mode: drawer?.dataset.summaryMode || '',
         datasetMode: drawer?.dataset.summaryMode || '',
         datasetGroup: drawer?.dataset.summaryModeGroup || '',
-        modeOptions: Array.from(root.querySelectorAll('#drawer-mode-select option')).map((option) => option.value),
-        hintHidden: root.querySelector('#drawer-classroom-hint')?.hidden ?? true,
-        hintText: root.querySelector('#drawer-classroom-hint')?.innerText || '',
+        modeOptions: Array.from(root.querySelectorAll('#drawer-mode-menu .mode-menu-btn[data-mode-id]')).map((btn) => btn.dataset.modeId),
+        hintExists: Boolean(root.querySelector('#drawer-classroom-hint')),
         hasCourseNote: Boolean(body?.querySelector('.course-note[data-course-note="v1"]')),
         hasMarkdown: Boolean(body?.querySelector('.markdown-body')),
         streaming: Boolean(body?.querySelector('#streaming-md-body')),
@@ -426,7 +427,15 @@ try {
         savedBadgeCount: body?.querySelectorAll('.cn-saved').length ?? 0,
         feedbackSummaryText: body?.querySelector('.cn-feedback-summary')?.textContent?.trim() || '',
         chatBarVisible: chatBar ? getComputedStyle(chatBar).display !== 'none' : false,
-        footerActions: Array.from(root.querySelectorAll('#drawer-footer-actions button[data-action]')).map(
+        floatingChatPillVisible: Boolean(floatingPill && !floatingPill.hidden && getComputedStyle(floatingPill).display !== 'none'),
+        hasThemeBtn: Boolean(root.querySelector('#drawer-theme-btn')),
+        hasControlBar: Boolean(root.querySelector('.control-bar')),
+        statsInFooter: Boolean(root.querySelector('.drawer-footer #drawer-footer-stats')),
+        tabsInFooter: Boolean(root.querySelector('.drawer-footer .footer-tab-group')),
+        footerActions: Array.from(root.querySelectorAll('#drawer-footer-actions > button[data-action]')).map(
+          (b) => b.dataset.action
+        ),
+        moreMenuActions: Array.from(root.querySelectorAll('#drawer-footer-more-menu button[data-action]')).map(
           (b) => b.dataset.action
         ),
         coursePointCount: document.querySelectorAll('#bili-ai-course-note-points-layer .bili-ai-cn-point').length,
@@ -443,12 +452,8 @@ try {
       const state = await snapshot();
       if (state?.mode === 'classroom') {
         initial = state;
-        check(!state.hintHidden, '课堂模式打开后实验提示条应可见');
+        check(!state.hintExists, '已移除常驻的学习专属提示条，避免占用抽屉纵向空间');
         check(state.datasetMode === 'classroom', '抽屉根节点应带 data-summary-mode=classroom');
-        check(
-          state.hintText.includes('课程总结'),
-          `学习标准模式提示条应说明课程总结模板，实际：${state.hintText}`
-        );
       }
     }
     const confirm = host.locator('[data-action="confirm-fallback"]');
@@ -557,15 +562,37 @@ try {
   );
   check(cnState.savedBadgeCount === 0, '不应展示模型伪造的「已保存至收藏夹」徽章');
   check(cnState.feedbackSummaryText.includes('本地复制'), `反馈标题应诚实标明本地复制，实际=${cnState.feedbackSummaryText}`);
-  check(cnState.chatBarVisible === true, '课程总结视图下应保持延伸追问输入框可用');
   check(
-    ['copy-markdown', 'export-md', 'export-poster', 'regenerate'].every((act) => cnState.footerActions.includes(act)),
-    `页脚应保留复制/导出/海报/重新生成，实际=${JSON.stringify(cnState.footerActions)}`
+    cnState.floatingChatPillVisible === true && cnState.chatBarVisible === false,
+    `默认开启独立提问悬浮窗时应展示悬浮球并隐藏抽屉底栏重复输入框，实际 floatingChatPillVisible=${cnState.floatingChatPillVisible} chatBarVisible=${cnState.chatBarVisible}`
+  );
+  check(!cnState.hasThemeBtn, '学习模式底栏也应已移除暗色/白色切换按钮');
+  check(!cnState.hasControlBar && cnState.statsInFooter, '学习模式应移除顶部空控制条并将统计信息移入底栏中间');
+  check(cnState.tabsInFooter, '学习模式视图标签应位于底栏左侧');
+  check(
+    cnState.footerActions.includes('regenerate'),
+    `学习模式页脚应直接保留重新生成按钮，实际=${JSON.stringify(cnState.footerActions)}`
+  );
+  check(
+    ['start-edit', 'copy-markdown', 'export-md', 'export-poster'].every((act) => cnState.moreMenuActions.includes(act)),
+    `学习模式「更多」菜单应包含编辑/复制/导出/海报，实际=${JSON.stringify(cnState.moreMenuActions)}`
   );
 
   const artifactStem = transcriptFixture ? 'classroom-e2e-transcript' : 'classroom-e2e';
   await host.locator('.drawer-root').screenshot({ path: path.join(artifactDir, `${artifactStem}-drawer.png`) });
   await page.screenshot({ path: path.join(artifactDir, `${artifactStem}-page.png`) });
+  // 实测打开「更多」菜单并截图验证向上弹出效果
+  await host.locator('#drawer-footer-more-btn').click();
+  await page.waitForTimeout(160);
+  const classroomMoreOpen = await page.evaluate(() => {
+    const root = document.querySelector('#bili-ai-summary-drawer-host')?.shadowRoot;
+    const menu = root?.querySelector('#drawer-footer-more-menu');
+    return Boolean(menu && !menu.hidden && getComputedStyle(menu).display !== 'none');
+  });
+  check(classroomMoreOpen, '学习模式点击「更多」应向上展开操作菜单');
+  await host.locator('.drawer-root').screenshot({ path: path.join(artifactDir, `${artifactStem}-more-open.png`) });
+  await host.locator('#drawer-footer-more-btn').click();
+  await page.waitForTimeout(100);
 
   // 交互验收：折叠/展开、大纲跳转不误滚外层页、标注跳板书不误滚外层页、无时间章节不误跳 00:00、导图可用
   await dismissBiliLoginModal(false);

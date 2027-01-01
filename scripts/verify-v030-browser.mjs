@@ -186,16 +186,35 @@ try {
     const saved = (await chrome.storage.local.get(key))[key];
     return saved?.defaultModeGroup === 'study' && saved?.defaultMode === 'custom';
   }, STORAGE_KEY, { timeout: 5000 });
+  await page.evaluate(async (key) => {
+    const saved = (await chrome.storage.local.get(key))[key];
+    await chrome.storage.local.set({
+      [key]: {
+        ...saved,
+        customTemplates: [
+          {
+            id: 'tpl_study_demo',
+            label: '复习提纲',
+            shortDesc: '提炼知识点与易错题',
+            prompt: '请按知识点与易错题整理复习提纲。',
+            createdAt: 1,
+            updatedAt: 1
+          }
+        ],
+        customPromptPresetId: 'tpl_study_demo'
+      }
+    });
+  }, STORAGE_KEY);
   await page.waitForSelector('#default-custom-preset');
-  await page.selectOption('#default-custom-preset', 'study');
+  await page.selectOption('#default-custom-preset', 'tpl_study_demo');
   await page.waitForFunction(async (key) => {
     const saved = (await chrome.storage.local.get(key))[key];
-    return saved?.customPromptPresetId === 'study';
+    return saved?.customPromptPresetId === 'tpl_study_demo';
   }, STORAGE_KEY, { timeout: 5000 });
   await page.reload({ waitUntil: 'domcontentloaded' });
   await page.waitForSelector('#default-mode-group');
   assert((await page.inputValue('#default-mode-group')) === 'study' && (await page.inputValue('#default-mode')) === 'custom', '重新加载后应保留学习模式 → 自定义模式');
-  assert((await page.inputValue('#default-custom-preset')) === 'study', '重新加载后应保留默认自定义模板');
+  assert((await page.inputValue('#default-custom-preset')) === 'tpl_study_demo', '重新加载后应保留默认自定义模板');
   await page.screenshot({ path: path.join(artifactDir, 'mode-groups-study-custom.png'), fullPage: true });
   // 点击「恢复初始默认」一键回到正常刷视频模式 · 标准总结
   await page.locator('#reset-default-mode-btn').scrollIntoViewIfNeeded();
