@@ -15,6 +15,7 @@ import { BrowseAssistantController } from './browse-assistant';
 import { ToolbarButtonController } from './button';
 import { canMutateBiliAppDom, waitForBiliAppSafeToMutate } from './dom-guard';
 import { SummaryDrawer } from './drawer';
+import { FloatingChatWidget, FLOATING_CHAT_HOST_ID } from './floating-chat';
 import {
   AbLoopController,
   PlayerProgressMarkers,
@@ -23,12 +24,14 @@ import {
   captureCurrentVideoFrame,
   captureCurrentVideoFrameSilent,
   detectBiliDarkTheme,
+  findPlayingBiliVideoElements,
   getCurrentPlayerDuration,
   getCurrentPlayerTime,
   observeSpaUrlChange,
   seekAndCaptureVideoFrame,
   seekBiliPlayer,
-  subscribePlayerTime
+  subscribePlayerTime,
+  type MediaLikeElement
 } from './player';
 import { getCanonicalVideoKey, getVideoKey, parseBiliVideoUrl } from './url';
 import {
@@ -103,7 +106,7 @@ class BiliAiSummaryController {
   private settings: ExtensionSettings | null = null;
   private currentMode: SummaryMode = 'standard';
   private currentModeGroup: SummaryModeGroup = 'browse';
-  private activeCustomPromptPresetId: CustomPromptPresetId = 'mine';
+  private activeCustomPromptPresetId: CustomPromptPresetId = '';
   /** 当抽屉正展示旧总结时用户在设置页改了默认模式，记为待同步，切到下个视频自动生效。 */
   private pendingDefaultModeSync = false;
   private activeProfileId = '';
@@ -135,6 +138,8 @@ class BiliAiSummaryController {
   private cache = new Map<string, CachedSummary>();
   private buttonCtrl: ToolbarButtonController;
   private drawer: SummaryDrawer;
+  private floatingChat: FloatingChatWidget;
+  private floatingPausedVideos: MediaLikeElement[] = [];
   private progressMarkers: PlayerProgressMarkers;
   private sponsorSkipOverlay: SponsorSkipOverlay;
   private abLoopCtrl: AbLoopController;
@@ -147,9 +152,14 @@ class BiliAiSummaryController {
   private lastSilentHdUpgradeAt = 0;
 
   constructor() {
-    this.buttonCtrl = new ToolbarButtonController(() => {
-      void this.handleTriggerClick();
-    });
+    this.buttonCtrl = new ToolbarButtonController(
+      () => {
+        void this.handleTriggerClick();
+      },
+      () => {
+        this.floatingChat?.refreshPosition();
+      }
+    );
     this.progressMarkers = new PlayerProgressMarkers(
       (seconds) => {
         const res = seekBiliPlayer(seconds);
@@ -174,10 +184,92 @@ class BiliAiSummaryController {
 
     this.browseAssistant = new BrowseAssistantController();
 
-    this.drawer = new SummaryDrawer({
-      onClose: () => this.closeDrawer(),
+    this.floatingChat = new FloatingChatWidget({
+      onExpand: () => {
+        this.pauseVideoForFloatingChat();
+        if (this.currentContext && this.currentSpecialReportKind === null && !this.isGenerating) {
+          this.floatingChat.setSummaryStatus({ kind: 'ready' });
+          return;
+        }
+        if (this.isGenerating) {
+          return;
+        }
+        this.floatingChat.setSummaryStatus({
+          kind: 'loading',
+          message: '正在连接扩展后台并读取视频信息…'
+        });
+        void this.startSummary({ forceRefresh: false, allowFallback: false });
+      },
+      onCollapse: () => {
+        this.resumeVideoFromFloatingChat();
+      },
+      onInputInteract: () => {
+        this.pauseVideoForFloatingChat();
+      },
+      onRequestSummary: () => {
+        if (this.isGenerating) return;
+        this.floatingChat.setSummaryStatus({
+          kind: 'loading',
+          message: '正在连接扩展后台并读取视频信息…'
+        });
+        void this.startSummary({ forceRefresh: false, allowFallback: false });
+      },
+      onOpenFullDrawer: () => {
+        if (document.fullscreenElement && typeof document.exitFullscreen === 'function') {
+          void document.exitFullscreen().catch(() => undefined);
+        }
+        this.floatingChat.collapse();
+        this.drawer.mount();
+        this.syncTheme();
+        this.drawer.open();
+        this.syncButtonState();
+      },
       onOpenOptions: () => {
         void chrome.runtime.sendMessage({ type: 'OPEN_OPTIONS' });
+      },
+      onSendChat: (question, images) => {
+        this.resumeVideoFromFloatingChat();
+        void this.handleSendChat(question, images, 'floating');
+      },
+      onClearChat: () => {
+        this.abortChatStream();
+        this.chatHistory = [];
+        this.syncChatState([], null);
+        this.drawer.showToast('已清空追问对话');
+        this.floatingChat.showToast('已清空追问对话');
+      },
+      onSeek: (seconds) => {
+        const res = seekBiliPlayer(seconds);
+        if (res.ok) {
+          this.floatingChat.showToast(`已跳转至 ${formatSeconds(seconds)}`);
+        } else if (res.reason === 'out_of_range' && res.actualDuration) {
+          this.floatingChat.showToast(
+            `时间点 ${formatSeconds(seconds)} 超出当前视频时长（${formatSeconds(res.actualDuration)}）`
+          );
+        } else {
+          this.floatingChat.showToast('未找到视频播放器，无法跳转');
+        }
+      },
+      onCaptureCurrentFrame: async () => {
+        try {
+          const frame = await captureCurrentVideoFrame(960, 0.85);
+          return { dataUrl: frame.dataUrl, label: frame.label };
+        } catch (err) {
+          this.floatingChat.showToast(
+            err instanceof Error ? err.message : '当前视频暂无法直接截帧'
+          );
+          return null;
+        }
+      }
+    });
+
+    this.drawer = new SummaryDrawer({
+      onClose: () => this.closeDrawer(),
+      onOpenOptions: (section) => {
+        void chrome.runtime.sendMessage({
+          type: 'OPEN_OPTIONS',
+          ...(section ? { section } : {})
+        });
       },
       onRegenerate: ({ allowFallback, useAsr }) => {
         const targetVideo = this.getForeignTargetVideoIfNeeded();
@@ -196,8 +288,11 @@ class BiliAiSummaryController {
           targetVideo
         });
       },
-      onCustomPromptPresetChange: (presetId) => {
+      onCustomPromptPresetChange: (presetId, group) => {
         this.activeCustomPromptPresetId = normalizeCustomPromptPresetId(presetId);
+        this.currentMode = 'custom';
+        if (group) this.currentModeGroup = group;
+        this.pendingDefaultModeSync = false;
         if (this.settings) this.settings.customPromptPresetId = this.activeCustomPromptPresetId;
         void patchSettings({ customPromptPresetId: this.activeCustomPromptPresetId });
         const targetVideo = this.getForeignTargetVideoIfNeeded();
@@ -264,12 +359,12 @@ class BiliAiSummaryController {
         }
       },
       onSendChat: (question, images) => {
-        void this.handleSendChat(question, images);
+        void this.handleSendChat(question, images, 'drawer');
       },
       onClearChat: () => {
         this.abortChatStream();
         this.chatHistory = [];
-        this.drawer.setChatState([], null);
+        this.syncChatState([], null);
         this.drawer.showToast('已清空追问对话');
       },
       onCaptureScreenshot: () => {
@@ -385,21 +480,6 @@ class BiliAiSummaryController {
       onCompareHistoryEntries: (entries) => {
         void this.handleCompareHistoryEntries(entries);
       },
-      onToggleTheme: (nextDark) => {
-        const prevTheme = this.settings?.theme ?? 'auto';
-        const nextTheme = nextDark ? 'dark' : 'light';
-        if (this.settings) {
-          this.settings = { ...this.settings, theme: nextTheme };
-        }
-        this.drawer.showToast(nextDark ? '已切换为暗色背景' : '已切换为白色背景');
-        void patchSettings({ theme: nextTheme }).catch((err) => {
-          if (this.settings) {
-            this.settings = { ...this.settings, theme: prevTheme };
-          }
-          this.syncTheme();
-          this.drawer.showToast(`主题保存失败：${err instanceof Error ? err.message : String(err)}`);
-        });
-      },
       onSaveCourseNote: (note) => this.handleSaveCourseNote(note),
       onCaptureCourseFrame: (opts) => this.handleCaptureCourseFrame(opts),
       onBatchCaptureCourseFrames: () => {
@@ -477,6 +557,11 @@ class BiliAiSummaryController {
     }
     this.videoUiMounted = true;
     this.drawer.mount();
+    this.floatingChat.mount();
+    this.floatingChat.setEnabled(this.settings?.enableFloatingChat ?? true);
+    this.floatingChat.setIdleOpacity(this.settings?.floatingChatIdleOpacity ?? 0.45);
+    this.floatingChat.setVisible(Boolean(this.currentVideo));
+    this.drawer.setFloatingChatEnabled(this.settings?.enableFloatingChat ?? true);
     this.buttonCtrl.start();
     this.syncTheme();
     this.syncButtonState();
@@ -493,9 +578,12 @@ class BiliAiSummaryController {
       this.activeCustomPromptPresetId = loaded.customPromptPresetId;
     }
     this.drawer.setProfiles(loaded.profiles, loaded.activeProfileId);
-    this.drawer.setCustomPromptPresetId(this.activeCustomPromptPresetId);
+    this.drawer.setCustomTemplates(loaded.customTemplates, this.activeCustomPromptPresetId);
     this.drawer.setMode(this.currentMode, this.currentModeGroup);
     this.drawer.setWidth(loaded.drawerWidth);
+    this.drawer.setFloatingChatEnabled(loaded.enableFloatingChat);
+    this.floatingChat.setEnabled(loaded.enableFloatingChat);
+    this.floatingChat.setIdleOpacity(loaded.floatingChatIdleOpacity);
     try {
       const floatData = await chrome.storage.local.get('bili_ai_summary_drawer_float_v1');
       const savedRect = floatData.bili_ai_summary_drawer_float_v1 as
@@ -526,6 +614,47 @@ class BiliAiSummaryController {
     const pref = this.settings?.theme ?? 'auto';
     const dark = pref === 'dark' ? true : pref === 'light' ? false : detectBiliDarkTheme();
     this.drawer.setDarkTheme(dark);
+    this.floatingChat.setDarkTheme(dark);
+  }
+
+  private syncChatState(
+    history: ChatTurn[],
+    streamingText: string | null,
+    statusText = ''
+  ): void {
+    this.drawer.setChatState(history, streamingText, statusText);
+    this.floatingChat.setChatState(history, streamingText, statusText);
+  }
+
+  private pauseVideoForFloatingChat(): void {
+    if (!(this.settings?.floatingChatAutoPause ?? false)) return;
+    const playing = findPlayingBiliVideoElements();
+    if (playing.length === 0) return;
+    for (const videoEl of playing) {
+      try {
+        videoEl.pause?.();
+        if (!this.floatingPausedVideos.includes(videoEl)) {
+          this.floatingPausedVideos.push(videoEl);
+        }
+      } catch {
+        // 忽略播放器暂停异常
+      }
+    }
+  }
+
+  private resumeVideoFromFloatingChat(): void {
+    if (this.floatingPausedVideos.length === 0) return;
+    const targets = this.floatingPausedVideos;
+    this.floatingPausedVideos = [];
+    for (const videoEl of targets) {
+      if (!videoEl.isConnected || !videoEl.paused || typeof videoEl.play !== 'function') continue;
+      try {
+        const p = videoEl.play();
+        if (p && typeof p.catch === 'function') p.catch(() => {});
+      } catch {
+        // 忽略自动播放策略异常
+      }
+    }
   }
 
   private bindGlobalEvents(): void {
@@ -548,6 +677,7 @@ class BiliAiSummaryController {
           prevProfile.model !== nextProfile.model ||
           prevProfile.baseUrl !== nextProfile.baseUrl ||
           prev.customPrompt !== next.customPrompt ||
+          JSON.stringify(prev.customTemplates) !== JSON.stringify(next.customTemplates) ||
           prev.customPromptPresetId !== next.customPromptPresetId ||
           prev.maxContentChars !== next.maxContentChars ||
           prev.detectSponsorSegments !== next.detectSponsorSegments ||
@@ -560,6 +690,12 @@ class BiliAiSummaryController {
         }
         this.sponsorSkipOverlay.setEnabled(next.enableSponsorSkipPrompt);
         this.browseAssistant.setEnabled(next.enableBrowsePreview);
+        this.drawer.setFloatingChatEnabled(next.enableFloatingChat);
+        this.floatingChat.setEnabled(next.enableFloatingChat);
+        this.floatingChat.setIdleOpacity(next.floatingChatIdleOpacity);
+        if (next.enableFloatingChat && this.currentVideo && this.videoUiMounted) {
+          this.floatingChat.setVisible(true);
+        }
       }
 
       this.settings = next;
@@ -592,7 +728,8 @@ class BiliAiSummaryController {
               `已同步默认模式：${formatDefaultModeSummary(
                 this.currentModeGroup,
                 this.currentMode,
-                this.activeCustomPromptPresetId
+                this.activeCustomPromptPresetId,
+                next.customTemplates
               )}`
             );
           }
@@ -601,35 +738,74 @@ class BiliAiSummaryController {
         }
       }
 
-      // 模板跟随当前标签页正在展示 / 生成的结果；其他标签页切换默认模板不能在无提示的情况下
-      // 把这边已生成的摘要改归到另一模板名下。本页点选模板会在回调中立即更新此字段。
-      this.drawer.setCustomPromptPresetId(this.activeCustomPromptPresetId);
+      // 模板列表始终实时同步；当前选中 ID 仍跟随本页正在展示/生成的结果（已被删则自动回退首项）。
+      this.drawer.setCustomTemplates(next.customTemplates, this.activeCustomPromptPresetId);
       this.drawer.setWidth(next.drawerWidth);
       this.syncTheme();
       this.syncButtonState();
     });
 
     document.addEventListener('fullscreenchange', () => {
+      this.floatingChat.syncMountTarget();
       if (document.fullscreenElement && this.drawer.getIsOpen()) {
         this.closeDrawer();
       }
     });
 
     window.addEventListener('keydown', (e) => {
-      if (e.key === 'Escape' && this.drawer.getIsOpen()) {
-        if (this.drawer.dismissCourseFrameLightbox()) {
+      if (e.key === 'Escape') {
+        if (document.getElementById('bili-ai-image-editor-host')) {
           return;
         }
-        if (this.drawer.isTocOpen()) {
-          this.drawer.closeTocPopover();
+        if (this.floatingChat.isExpanded()) {
+          e.preventDefault();
+          e.stopPropagation();
+          if (!this.floatingChat.dismissLightbox()) {
+            this.floatingChat.collapse();
+          }
           return;
         }
-        if (this.drawer.isEditing()) {
-          this.drawer.cancelEditing();
-          this.drawer.showToast('已取消编辑');
+        if (this.drawer.getIsOpen()) {
+          if (this.drawer.dismissCourseFrameLightbox()) {
+            return;
+          }
+          if (this.drawer.isTocOpen()) {
+            this.drawer.closeTocPopover();
+            return;
+          }
+          if (this.drawer.isFooterMoreOpen()) {
+            this.drawer.closeFooterMore();
+            return;
+          }
+          if (this.drawer.isModeMenuOpen()) {
+            this.drawer.closeModeMenu(true);
+            return;
+          }
+          if (this.drawer.isEditing()) {
+            this.drawer.cancelEditing();
+            this.drawer.showToast('已取消编辑');
+            return;
+          }
+          this.closeDrawer();
           return;
         }
-        this.closeDrawer();
+      }
+
+      if (e.altKey && !e.ctrlKey && !e.metaKey && e.key.toLowerCase() === 'q') {
+        if (!this.currentVideo || !(this.settings?.enableFloatingChat ?? true)) return;
+        const activeEl = document.activeElement as HTMLElement | null;
+        const activeTag = (activeEl?.tagName || '').toLowerCase();
+        const isInFloatingChat = activeEl?.id === FLOATING_CHAT_HOST_ID;
+        const isEditable =
+          !isInFloatingChat &&
+          (activeTag === 'input' || activeTag === 'textarea' || Boolean(activeEl?.isContentEditable));
+        if (isEditable) return;
+
+        e.preventDefault();
+        this.floatingChat.mount();
+        this.floatingChat.setVisible(true);
+        this.syncTheme();
+        this.floatingChat.toggle();
         return;
       }
 
@@ -750,7 +926,9 @@ class BiliAiSummaryController {
     this.currentContext = null;
     this.streamBuffer = '';
     this.chatHistory = [];
-    this.drawer.setChatState([], null);
+    this.floatingPausedVideos = [];
+    this.floatingChat.resetForVideoChange();
+    this.syncChatState([], null);
 
     if (nextVideo) {
       if (this.pendingDefaultModeSync && this.settings) {
@@ -770,6 +948,7 @@ class BiliAiSummaryController {
       if (cached) {
         this.currentContext = cached.context;
         this.currentModelLabel = cached.modelLabel || '';
+        this.floatingChat.setSummaryStatus({ kind: 'ready' });
         const resolvedKey = this.getContextVideoKey(cached.context);
         if (resolvedKey && resolvedKey !== videoKey) {
           // ss 链接命中已解析为 ep 的缓存：把截图视图切到 canonical ep key
@@ -797,14 +976,17 @@ class BiliAiSummaryController {
       } else {
         this.drawer.setContext(null);
         this.drawer.setState({ kind: 'idle' });
+        this.floatingChat.setSummaryStatus({ kind: 'idle' });
       }
       this.buttonCtrl.ensureMounted();
       this.buttonCtrl.setVisible(true);
+      this.floatingChat.setVisible(true);
     } else {
       this.hydrationAbortCtrl?.abort();
       this.hydrationAbortCtrl = null;
       this.closeDrawer();
       this.buttonCtrl.setVisible(false);
+      this.floatingChat.setVisible(false);
     }
 
     this.syncButtonState();
@@ -1396,6 +1578,7 @@ class BiliAiSummaryController {
         this.currentSummaryUsage = cached.usage;
         this.drawer.setContext(cached.context);
         this.drawer.setForeignHistory(isForeignTarget);
+        this.floatingChat.setSummaryStatus({ kind: 'ready' });
         if (requestMode === 'classroom' && this.trySetClassroomCourseNote(cached.markdown, {
           durationMs: cached.durationMs,
           usage: cached.usage,
@@ -1461,6 +1644,7 @@ class BiliAiSummaryController {
         });
         this.drawer.setContext(restoredContext);
         this.drawer.setForeignHistory(isForeignTarget);
+        this.floatingChat.setSummaryStatus({ kind: 'ready' });
         if (requestMode === 'classroom' && this.trySetClassroomCourseNote(saved.markdown, {
           durationMs: saved.durationMs,
           usage: saved.usage,
@@ -1491,7 +1675,7 @@ class BiliAiSummaryController {
     this.abortActiveStream(true);
     this.abortChatStream();
     this.chatHistory = [];
-    this.drawer.setChatState([], null);
+    this.syncChatState([], null);
     this.isGenerating = true;
     this.streamBuffer = '';
     this.currentContext = null;
@@ -1500,6 +1684,7 @@ class BiliAiSummaryController {
     this.currentSummaryUsage = undefined;
     this.drawer.setContext(null);
     this.drawer.setState({ kind: 'loading', message: '正在连接扩展后台并读取视频信息…' });
+    this.floatingChat.setSummaryStatus({ kind: 'loading', message: '正在连接扩展后台并读取视频信息…' });
     this.syncButtonState();
 
     let port: chrome.runtime.Port;
@@ -1507,10 +1692,12 @@ class BiliAiSummaryController {
       port = chrome.runtime.connect({ name: 'bili-ai-summary' });
     } catch (err) {
       this.isGenerating = false;
+      const errMsg = `扩展后台连接失败（如果刚刚重新加载过扩展，请刷新当前 B 站页面）：${err instanceof Error ? err.message : String(err)}`;
       this.drawer.setState({
         kind: 'error',
-        message: `扩展后台连接失败（如果刚刚重新加载过扩展，请刷新当前 B 站页面）：${err instanceof Error ? err.message : String(err)}`
+        message: errMsg
       });
+      this.floatingChat.setSummaryStatus({ kind: 'error', message: errMsg });
       this.syncButtonState();
       return;
     }
@@ -1522,11 +1709,13 @@ class BiliAiSummaryController {
         this.port = null;
         if (this.isGenerating) {
           this.isGenerating = false;
+          const errMsg = '后台连接意外中断，请重试。';
           this.drawer.setState({
             kind: 'error',
-            message: '后台连接意外中断，请重试。',
+            message: errMsg,
             markdownSoFar: this.streamBuffer || undefined
           });
+          this.floatingChat.setSummaryStatus({ kind: 'error', message: errMsg });
           this.syncButtonState();
         }
       }
@@ -1540,6 +1729,7 @@ class BiliAiSummaryController {
         case 'STATUS':
           if (this.streamBuffer.length === 0) {
             this.drawer.setState({ kind: 'loading', message: msg.message });
+            this.floatingChat.setSummaryStatus({ kind: 'loading', message: msg.message });
           }
           break;
 
@@ -1576,6 +1766,10 @@ class BiliAiSummaryController {
             asrConfigured: msg.asrConfigured,
             reason: msg.reason
           });
+          this.floatingChat.setSummaryStatus({
+            kind: 'need_fallback',
+            message: msg.reason
+          });
           this.syncButtonState();
           break;
 
@@ -1601,19 +1795,29 @@ class BiliAiSummaryController {
             markdown: '',
             statusMessage: `正在使用 ${msg.modelLabel} 生成总结…`
           });
+          this.floatingChat.setSummaryStatus({
+            kind: 'loading',
+            message: `正在使用 ${msg.modelLabel} 生成总结…`
+          });
           break;
 
         case 'CHUNK':
           this.streamBuffer += msg.delta;
           if (requestMode === 'classroom') {
+            const progMsg = `正在按「课程总结」模板生成… 已生成 ${this.streamBuffer.length} 字`;
             this.drawer.setState({
               kind: 'loading',
-              message: `正在按「课程总结」模板生成… 已生成 ${this.streamBuffer.length} 字`
+              message: progMsg
             });
+            this.floatingChat.setSummaryStatus({ kind: 'loading', message: progMsg });
           } else {
             this.drawer.setState({
               kind: 'streaming',
               markdown: this.streamBuffer
+            });
+            this.floatingChat.setSummaryStatus({
+              kind: 'loading',
+              message: `正在生成总结上下文… 已生成 ${this.streamBuffer.length} 字`
             });
           }
           break;
@@ -1630,12 +1834,14 @@ class BiliAiSummaryController {
             });
             if (!classroomParsed.ok) {
               // 坏 JSON / 非 JSON：不写入缓存与历史，显式报错且保留原文方便排查
+              const errMsg = this.buildCourseNoteParseErrorMessage(classroomParsed.reason, Boolean(msg.truncated));
               this.progressMarkers.clearChapters();
               this.drawer.setState({
                 kind: 'error',
-                message: this.buildCourseNoteParseErrorMessage(classroomParsed.reason, Boolean(msg.truncated)),
+                message: errMsg,
                 markdownSoFar: this.streamBuffer || undefined
               });
+              this.floatingChat.setSummaryStatus({ kind: 'error', message: errMsg });
               this.syncButtonState();
               break;
             }
@@ -1698,6 +1904,7 @@ class BiliAiSummaryController {
               false,
               Boolean(msg.truncated)
             );
+            this.floatingChat.setSummaryStatus({ kind: 'ready' });
             this.syncButtonState();
             break;
           }
@@ -1709,6 +1916,7 @@ class BiliAiSummaryController {
             modelLabel: this.currentModelLabel || undefined,
             incomplete: isIncompleteDone(msg) && !msg.truncated
           });
+          this.floatingChat.setSummaryStatus({ kind: 'ready' });
           if (msg.truncated) {
             this.drawer.showToast('内容未生成完整：已达到最大输出 Token 数');
           }
@@ -1720,12 +1928,14 @@ class BiliAiSummaryController {
           this.cleanupPort(port);
           if (msg.code === 'NO_CONFIG') {
             this.drawer.setState({ kind: 'no_config', message: msg.message });
+            this.floatingChat.setSummaryStatus({ kind: 'no_config', message: msg.message });
           } else {
             this.drawer.setState({
               kind: 'error',
               message: msg.message,
               markdownSoFar: this.streamBuffer || undefined
             });
+            this.floatingChat.setSummaryStatus({ kind: 'error', message: msg.message });
           }
           this.syncButtonState();
           break;
@@ -1744,9 +1954,28 @@ class BiliAiSummaryController {
     port.postMessage(startMsg);
   }
 
-  private async handleSendChat(question: string, images?: string[]): Promise<void> {
+  private async handleSendChat(
+    question: string,
+    images?: string[],
+    origin: 'drawer' | 'floating' = 'drawer'
+  ): Promise<void> {
     if (!this.currentContext) return;
     this.abortChatStream();
+
+    const showChatToast = (message: string) => {
+      if (origin === 'floating') {
+        this.floatingChat.showToast(message);
+      } else {
+        this.drawer.showToast(message);
+      }
+    };
+    const restoreOriginDraft = (q: string, imgs?: string[]) => {
+      if (origin === 'floating') {
+        this.floatingChat.restoreDraft(q, imgs);
+      } else {
+        this.drawer.restoreChatDraft(q, imgs);
+      }
+    };
 
     const cleanImages = images && images.length > 0 ? images : undefined;
     const userTurn: ChatTurn = {
@@ -1758,16 +1987,16 @@ class BiliAiSummaryController {
     const prevHistory = [...this.chatHistory];
     this.chatHistory = [...prevHistory, userTurn];
     this.chatStreamBuffer = '';
-    this.drawer.setChatState(this.chatHistory, '', '正在思考回答…');
+    this.syncChatState(this.chatHistory, '', '正在思考回答…');
 
     let port: chrome.runtime.Port;
     try {
       port = chrome.runtime.connect({ name: 'bili-ai-summary' });
     } catch (err) {
       this.chatHistory = prevHistory;
-      this.drawer.setChatState(this.chatHistory, null);
-      this.drawer.restoreChatDraft(question, cleanImages);
-      this.drawer.showToast(
+      this.syncChatState(this.chatHistory, null);
+      restoreOriginDraft(question, cleanImages);
+      showChatToast(
         `连接后台失败：${err instanceof Error ? err.message : String(err)}`
       );
       return;
@@ -1787,11 +2016,11 @@ class BiliAiSummaryController {
 
       if (msg.type === 'STATUS') {
         if (!this.chatStreamBuffer) {
-          this.drawer.setChatState(this.chatHistory, '', msg.message);
+          this.syncChatState(this.chatHistory, '', msg.message);
         }
       } else if (msg.type === 'CHUNK') {
         this.chatStreamBuffer += msg.delta;
-        this.drawer.setChatState(this.chatHistory, this.chatStreamBuffer);
+        this.syncChatState(this.chatHistory, this.chatStreamBuffer);
       } else if (msg.type === 'DONE') {
         const answer = this.chatStreamBuffer.trim()
           ? `${this.chatStreamBuffer.trim()}${msg.truncated ? TRUNCATED_OUTPUT_NOTICE : ''}`
@@ -1809,7 +2038,7 @@ class BiliAiSummaryController {
           ];
         }
         this.chatStreamBuffer = '';
-        this.drawer.setChatState(this.chatHistory, null);
+        this.syncChatState(this.chatHistory, null);
       } else if (msg.type === 'ERROR') {
         this.chatPort = null;
         try {
@@ -1821,12 +2050,12 @@ class BiliAiSummaryController {
         this.chatStreamBuffer = '';
         if (!hadOutput) {
           this.chatHistory = prevHistory;
-          this.drawer.setChatState(this.chatHistory, null);
-          this.drawer.restoreChatDraft(question, cleanImages);
+          this.syncChatState(this.chatHistory, null);
+          restoreOriginDraft(question, cleanImages);
         } else {
-          this.drawer.setChatState(this.chatHistory, null);
+          this.syncChatState(this.chatHistory, null);
         }
-        this.drawer.showToast(`追问失败：${msg.message}`);
+        showChatToast(`追问失败：${msg.message}`);
       }
     });
 
@@ -2516,7 +2745,8 @@ class BiliAiSummaryController {
     void this.activateScreenshotView(entryVideoKey);
     this.drawer.setContext(restoredContext);
     this.drawer.setForeignHistory(isForeign);
-    this.drawer.setChatState([], null);
+    this.syncChatState([], null);
+    this.floatingChat.setSummaryStatus({ kind: 'ready' });
     if (entry.mode === 'classroom' && this.trySetClassroomCourseNote(entry.markdown, {
       durationMs: entry.durationMs,
       usage: entry.usage,
@@ -2603,7 +2833,8 @@ class BiliAiSummaryController {
     this.abortChatStream();
     this.chatHistory = [];
     this.currentSpecialReportKind = 'series';
-    this.drawer.setChatState([], null);
+    this.syncChatState([], null);
+    this.floatingChat.setSummaryStatus({ kind: 'idle' });
     this.drawer.setSpecialReport({
       kind: 'series',
       title: `《${this.currentContext.title}》系列课程总纲`,
@@ -2757,7 +2988,8 @@ class BiliAiSummaryController {
     this.abortChatStream();
     this.chatHistory = [];
     this.currentSpecialReportKind = 'compare';
-    this.drawer.setChatState([], null);
+    this.syncChatState([], null);
+    this.floatingChat.setSummaryStatus({ kind: 'idle' });
     this.drawer.setSpecialReport({
       kind: 'compare',
       title: `多视频横向对比（${entries.map((e) => e.title.slice(0, 14)).join(' vs ')}）`,

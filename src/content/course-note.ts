@@ -5,6 +5,7 @@ import {
   formatCourseNoteTime,
   sanitizeCourseNoteImageSrc,
   serializeCourseNoteChildren,
+  shouldDisplayCourseNoteSectionTime,
   type CourseNote,
   type CourseNoteBlock,
   type CourseNoteChild,
@@ -569,8 +570,9 @@ function renderSection(
   const isPendingDelete = options.pendingDeleteIndex === index;
   const isSub = section.level >= 2;
   const isPlaying = options.isPlaying === true;
-  const time = section.time
-    ? `<button type="button" class="cn-section-time cn-time-link" data-seconds="${section.time.startSeconds}" title="跳转到 ${escapeHtml(section.time.start)}">${escapeHtml(section.time.start)} ~ ${escapeHtml(section.time.end)}</button>`
+  const visibleTime = shouldDisplayCourseNoteSectionTime(section) ? section.time : undefined;
+  const time = visibleTime
+    ? `<button type="button" class="cn-section-time cn-time-link" data-seconds="${visibleTime.startSeconds}" title="跳转到 ${escapeHtml(visibleTime.start)}">${escapeHtml(visibleTime.start)} ~ ${escapeHtml(visibleTime.end)}</button>`
     : '';
   const bodyHtml = section.blocks.length
     ? section.blocks
@@ -581,7 +583,7 @@ function renderSection(
 
   const displayTitle = stripLeadingSectionNumber(section.title);
 
-  return `<section class="cn-section${isSub ? ' is-sub' : ''}${isCollapsed && !isEditing ? ' is-collapsed' : ''}" data-cn-section="${index}" data-cn-level="${section.level}" data-cn-start="${section.time?.startSeconds ?? ''}" data-cn-end="${section.time?.endSeconds ?? ''}">
+  return `<section class="cn-section${isSub ? ' is-sub' : ''}${isCollapsed && !isEditing ? ' is-collapsed' : ''}" data-cn-section="${index}" data-cn-level="${section.level}" data-cn-start="${visibleTime?.startSeconds ?? ''}" data-cn-end="${visibleTime?.endSeconds ?? ''}">
     <div class="cn-section-head">
       <span class="cn-section-wave${isPlaying ? ' is-playing' : ''}" aria-hidden="true"><span></span><span></span><span></span></span>
       <button type="button" class="cn-section-toggle" data-cn-action="toggle" aria-expanded="${String(!(isCollapsed && !isEditing))}" title="点击展开或收起本章">
@@ -670,7 +672,10 @@ export function renderCourseNoteOutlineListHtml(note: CourseNote): string {
   const items = note.sections
     .map((s, i) => {
       const displayTitle = stripLeadingSectionNumber(s.title);
-      const timeTag = s.time?.start ? `<span class="cn-outline-time">${escapeHtml(s.time.start)}</span>` : '';
+      const timeTag =
+        shouldDisplayCourseNoteSectionTime(s) && s.time?.start
+          ? `<span class="cn-outline-time">${escapeHtml(s.time.start)}</span>`
+          : '';
       return `<li class="cn-outline-item${s.level >= 2 ? ' is-sub' : ''}"><button type="button" class="cn-outline-link" data-cn-action="outline" data-cn-index="${i}"><span class="cn-outline-no">${i + 1}.</span><span class="cn-outline-text">${renderCourseNoteTitleHtml(displayTitle)}</span>${timeTag}</button></li>`;
     })
     .join('');
@@ -691,7 +696,6 @@ export function renderCourseNoteHtml(
   return `<div class="course-note" data-course-note="v1">
     <div class="cn-head">
       <div class="cn-headline">
-        <span class="cn-kicker">课程总结 · AI 模板</span>
         <h3 class="cn-note-title">${renderCourseNoteTitleHtml(note.title)}</h3>
       </div>
       <button type="button" class="cn-save-btn${note.isSaved ? ' is-saved' : ''}" data-cn-action="toggle-save" aria-pressed="${String(Boolean(note.isSaved))}" title="${note.isSaved ? `本地收藏时间：${escapeHtml(note.savedAt || '已保存')}，点击取消` : '标记本课程为本地收藏并持久保存'}">${saveLabel}</button>

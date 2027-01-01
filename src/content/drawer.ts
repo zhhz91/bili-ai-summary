@@ -14,8 +14,10 @@ import {
   courseNoteToMarkdown,
   deleteCourseNoteSection,
   extractReadableHistoryMarkdown,
+  findActiveCourseNoteSectionIndex,
   insertCourseNoteVideoFrameByTimestamp,
   setCourseNoteVideoFrame,
+  shouldDisplayCourseNoteSectionTime,
   toggleCourseNoteSaved,
   updateCourseNoteSection,
   type CourseNote,
@@ -31,22 +33,23 @@ import {
   planScreenshotInsertions,
   sanitizeFilename
 } from '../shared/export';
+import {
+  buildChatTurnRailItems,
+  findActiveTurnIndex,
+  renderChatTurnRailButtonsHtml
+} from '../shared/chat-rail';
 import { escapeHtml, renderMarkdown } from '../shared/markdown';
 import { parseMarkdownToMindMapTree, renderMindMapSvg } from '../shared/mindmap';
 import { formatPosterMathText } from '../shared/poster';
 import {
-  CUSTOM_PROMPT_PRESETS,
   SUMMARY_MODE_GROUP_OPTIONS,
-  getCustomPromptPresetById,
   getDefaultSummaryModeForGroup,
-  getSummaryModeGroupOption,
   getSummaryModeGroupForMode,
   getSummaryModeOptionsForGroup,
   isSummaryModeInGroup,
   normalizeSummaryModeGroup,
   normalizeCustomPromptPresetId
 } from '../shared/presets';
-import { CLASSROOM_MODE_HINT } from '../shared/classroom';
 import { formatSeconds, parseTimestampToSeconds } from '../shared/time';
 import {
   buildNormalizedTocItems,
@@ -58,6 +61,7 @@ import type {
   AbLoopState,
   ChatTurn,
   CustomPromptPresetId,
+  CustomPromptTemplate,
   ModelProfile,
   SavedHighlightItem,
   ScreenshotNote,
@@ -112,11 +116,11 @@ export interface DrawerFloatRect {
 
 export interface DrawerCallbacks {
   onClose: () => void;
-  onOpenOptions: () => void;
+  onOpenOptions: (section?: 'custom-templates') => void;
   onRegenerate: (opts: { allowFallback: boolean; useAsr?: boolean }) => void;
   onAbort: () => void;
   onModeChange: (mode: SummaryMode, group: SummaryModeGroup) => void;
-  onCustomPromptPresetChange?: (presetId: CustomPromptPresetId) => void;
+  onCustomPromptPresetChange?: (presetId: CustomPromptPresetId, group?: SummaryModeGroup) => void;
   onProfileChange: (profileId: string) => void;
   onSeek: (seconds: number) => void;
   onWidthCommit: (width: number) => void;
@@ -150,7 +154,6 @@ export interface DrawerCallbacks {
   onDeleteBookmark: (id: string) => void;
   onClearBookmarks: () => void;
   onCompareHistoryEntries: (entries: SummaryHistoryEntry[]) => void;
-  onToggleTheme?: (nextDark: boolean) => void;
   onSaveCourseNote?: (note: CourseNote) => Promise<boolean>;
   onCaptureCourseFrame?: (opts: {
     seekSeconds?: number;
@@ -178,8 +181,11 @@ const CHAT_IMAGE_MAX_BYTES = 15 * 1024 * 1024;
 const DEFAULT_CHAT_IMAGE_PROMPT = '请结合附带的图片进行分析并回答。';
 const SAFE_CHAT_IMAGE_DATA_URL = /^data:image\/(?:png|jpeg|jpg|webp|gif);base64,[A-Za-z0-9+/=\s]+$/i;
 const CHAT_IMAGE_BTN_SVG = `<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2.5"></rect><circle cx="8.5" cy="9.5" r="1.5"></circle><path d="M21 16l-5-5L5 20"></path></svg>`;
-const THEME_MOON_SVG = `<svg viewBox="0 0 24 24" width="12.5" height="12.5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"></path></svg>`;
-const THEME_SUN_SVG = `<svg viewBox="0 0 24 24" width="12.5" height="12.5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="4"></circle><line x1="12" y1="2" x2="12" y2="4.5"></line><line x1="12" y1="19.5" x2="12" y2="22"></line><line x1="4.22" y1="4.22" x2="5.98" y2="5.98"></line><line x1="18.02" y1="18.02" x2="19.78" y2="19.78"></line><line x1="2" y1="12" x2="4.5" y2="12"></line><line x1="19.5" y1="12" x2="22" y2="12"></line><line x1="4.22" y1="19.78" x2="5.98" y2="18.02"></line><line x1="18.02" y1="5.98" x2="19.78" y2="4.22"></line></svg>`;
+const FOOTER_MORE_CHEVRON_SVG = `<svg class="footer-more-chevron" viewBox="0 0 16 16" width="11" height="11" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="4 10 8 6 12 10"></polyline></svg>`;
+const FOOTER_EDIT_SVG = `<svg viewBox="0 0 24 24" width="13.5" height="13.5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 20h9"></path><path d="M16.5 3.5a2.12 2.12 0 1 1 3 3L7 19l-4 1 1-4 12.5-12.5z"></path></svg>`;
+const FOOTER_COPY_SVG = `<svg viewBox="0 0 24 24" width="13.5" height="13.5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="9" width="13" height="13" rx="2" ry="2"></rect><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"></path></svg>`;
+const FOOTER_EXPORT_SVG = `<svg viewBox="0 0 24 24" width="13.5" height="13.5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path><polyline points="7 10 12 15 17 10"></polyline><line x1="12" y1="15" x2="12" y2="3"></line></svg>`;
+const FOOTER_POSTER_SVG = `<svg viewBox="0 0 24 24" width="13.5" height="13.5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="2" ry="2"></rect><circle cx="8.5" cy="8.5" r="1.5"></circle><polyline points="21 15 16 10 5 21"></polyline></svg>`;
 
 const EXPAND_ICON_SVG = `<svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="15 3 21 3 21 9"></polyline><polyline points="9 21 3 21 3 15"></polyline><line x1="21" y1="3" x2="14" y2="10"></line><line x1="3" y1="21" x2="10" y2="14"></line></svg>`;
 const COLLAPSE_ICON_SVG = `<svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="4 14 10 14 10 20"></polyline><polyline points="20 10 14 10 14 4"></polyline><line x1="14" y1="10" x2="21" y2="3"></line><line x1="3" y1="21" x2="10" y2="14"></line></svg>`;
@@ -220,18 +226,24 @@ export class SummaryDrawer {
   private dockBtn: HTMLButtonElement;
   private resizeBadge: HTMLDivElement;
   private profileSelect: HTMLSelectElement;
-  private modeSelect: HTMLSelectElement;
-  private modeHintEl: HTMLDivElement;
+  private modeControlEl: HTMLDivElement;
+  private modeBtn: HTMLButtonElement;
+  private modeBtnLabel: HTMLSpanElement;
+  private modeMenuEl: HTMLDivElement;
+  private modeMenuOpen = false;
   private modeGroupButtons: HTMLButtonElement[] = [];
-  private modeGuideEl!: HTMLDivElement;
   private currentModeGroup: SummaryModeGroup = 'browse';
   private groupModeMemory: Record<SummaryModeGroup, SummaryMode> = {
     browse: 'standard',
     study: 'classroom'
   };
   private customTemplateBar!: HTMLDivElement;
+  private customPresetOptionsEl!: HTMLDivElement;
   private customPresetDesc!: HTMLDivElement;
-  private customPromptPresetId: CustomPromptPresetId = 'mine';
+  private customTemplates: CustomPromptTemplate[] = [];
+  private customPromptPresetId: CustomPromptPresetId = '';
+  private customPickerOpen = false;
+  private customPickerGroup: SummaryModeGroup = 'browse';
   private metaBar: HTMLDivElement;
   private bodyEl: HTMLDivElement;
   private chatBarEl: HTMLDivElement;
@@ -241,9 +253,15 @@ export class SummaryDrawer {
   private chatImageFileInput: HTMLInputElement;
   private chatInputEl: HTMLInputElement;
   private chatSendBtn: HTMLButtonElement;
-  private topStats: HTMLSpanElement;
+  private footerStats: HTMLSpanElement;
+  private footerStatsPrimary: HTMLSpanElement;
+  private footerStatsSep: HTMLSpanElement;
+  private footerStatsSecondary: HTMLSpanElement;
   private footerActions: HTMLDivElement;
   private toastEl: HTMLDivElement;
+  private chatTurnTipEl!: HTMLDivElement;
+  private activeChatTurnIndex = -1;
+  private chatTurnJumpLockUntil = 0;
   private tabSummaryBtn: HTMLButtonElement;
   private tabMindmapBtn: HTMLButtonElement;
   private tabSourceBtn: HTMLButtonElement;
@@ -253,7 +271,6 @@ export class SummaryDrawer {
   private historyBtn: HTMLButtonElement;
   private abLoopBtn: HTMLButtonElement;
   private abLoopBar: HTMLDivElement;
-  private tocBarEl: HTMLDivElement;
   private navEarStackEl: HTMLDivElement;
   private navEarBtn: HTMLButtonElement;
   private navEarLabel: HTMLSpanElement;
@@ -262,9 +279,8 @@ export class SummaryDrawer {
   private navPopoverEl: HTMLDivElement;
   private navPopoverMode: 'none' | 'course_note' | 'toc' = 'none';
   private courseNoteOutlineSig = '';
-  private tocChipsEl: HTMLDivElement;
   private tocTopBtn: HTMLButtonElement;
-  private themeToggleBtn: HTMLButtonElement;
+  private footerMoreOpen = false;
   private screenshotBtn: HTMLButtonElement;
   private screenshotBadge: HTMLSpanElement;
   private expandBtn: HTMLButtonElement;
@@ -330,6 +346,7 @@ export class SummaryDrawer {
   private streamingUpdateDeferred = false;
   private lastStreamingMarkdown = '';
   private chatRenderDeferred = false;
+  private floatingChatEnabled = true;
   private viewState: DrawerViewState = { kind: 'idle' };
   // 课程总结的播放进度联动、自动跟随与本地编辑状态
   private lastPlayerTime = 0;
@@ -490,46 +507,40 @@ export class SummaryDrawer {
 
       <div class="video-meta-bar" id="drawer-meta-bar" style="display: none;"></div>
 
-      <div class="control-bar">
-        <div class="tab-group" role="tablist">
-          <button type="button" class="tab-btn active" id="tab-summary" role="tab">AI 总结</button>
-          <button type="button" class="tab-btn" id="tab-mindmap" role="tab">导图</button>
-          <button type="button" class="tab-btn" id="tab-source" role="tab">原文字幕</button>
-          <button type="button" class="tab-btn" id="tab-parts" role="tab" style="display:none;">分P目录</button>
-        </div>
-        <span class="control-bar-stats" id="drawer-top-stats" role="status" aria-live="polite"></span>
-      </div>
       <div class="summary-mode-bar" id="drawer-summary-mode-bar" aria-label="使用场景与总结模式">
         <div class="mode-group-switch" role="group" aria-label="使用场景">
           ${SUMMARY_MODE_GROUP_OPTIONS.map((group) => `<button type="button" class="mode-group-btn${group.id === 'browse' ? ' active' : ''}" data-mode-group="${group.id}" aria-pressed="${group.id === 'browse' ? 'true' : 'false'}" title="${escapeHtml(group.shortDesc)}">${escapeHtml(group.label)}</button>`).join('')}
         </div>
-        <div class="mode-control">
-          <select class="mode-select" id="drawer-mode-select" title="切换当前场景下的总结模式；悬停查看区别" aria-describedby="drawer-mode-guide">
-            ${getSummaryModeOptionsForGroup('browse').map((opt) => `<option value="${opt.id}" title="${escapeHtml(opt.shortDesc)}">${escapeHtml(opt.label)}</option>`).join('')}
-          </select>
-          <div class="mode-guide" id="drawer-mode-guide" role="tooltip"></div>
+        <div class="mode-control" id="drawer-mode-control">
+          <button
+            type="button"
+            class="mode-select mode-trigger"
+            id="drawer-mode-btn"
+            aria-haspopup="menu"
+            aria-expanded="false"
+            aria-controls="drawer-mode-menu"
+          >
+            <span class="mode-trigger-label" id="drawer-mode-btn-label">标准总结</span>
+            <svg class="mode-trigger-chevron" viewBox="0 0 16 16" width="11" height="11" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <polyline points="4 6 8 10 12 6"></polyline>
+            </svg>
+          </button>
+          <div class="mode-menu" id="drawer-mode-menu" role="menu" aria-label="切换分支模式"></div>
         </div>
-      </div>
-      <div class="classroom-hint" id="drawer-classroom-hint" hidden>
-        <span class="classroom-hint-tag">学习专属</span>
-        <span>${CLASSROOM_MODE_HINT}</span>
       </div>
       <div class="custom-template-bar" id="drawer-custom-template-bar" hidden>
         <div class="custom-template-head">
-          <span class="custom-template-title">选择自定义模板</span>
-          <span class="custom-template-sub">点选后立即按该模板生成，不再只有一份空白自定义</span>
+          <span class="custom-template-title">我的自定义模板</span>
+          <div class="custom-template-head-actions">
+            <button type="button" class="custom-template-manage-btn" data-custom-bar-action="manage" title="在设置页制作、编辑或删除自定义模板">管理/制作模板</button>
+            <button type="button" class="custom-template-close-btn" id="drawer-custom-picker-close" data-custom-bar-action="close" title="收起模板选择栏" aria-label="收起模板选择栏" hidden>×</button>
+          </div>
         </div>
-        <div class="custom-preset-options" role="radiogroup" aria-label="自定义总结模板">
-          ${CUSTOM_PROMPT_PRESETS.map((preset) => `<button type="button" class="custom-preset-btn" role="radio" aria-checked="false" data-custom-preset-id="${preset.id}" title="${escapeHtml(preset.shortDesc)}">${escapeHtml(preset.label)}</button>`).join('')}
-        </div>
+        <div class="custom-preset-options" id="drawer-custom-preset-options" role="radiogroup" aria-label="自定义总结模板"></div>
         <div class="custom-preset-desc" id="drawer-custom-preset-desc"></div>
       </div>
 
       <div class="ab-loop-bar" id="drawer-abloop-bar"></div>
-
-      <div class="toc-nav-bar" id="drawer-toc-bar">
-        <div class="toc-chip-strip" id="drawer-toc-chips" role="navigation" aria-label="总结章节快速跳转"></div>
-      </div>
         </div>
       </div>
       <button type="button" class="chrome-peek" id="drawer-chrome-peek" title="显示顶部工具栏（悬停顶部或向上滚动）" aria-label="显示顶部工具栏" aria-controls="drawer-top-chrome">
@@ -566,20 +577,29 @@ export class SummaryDrawer {
       </div>
 
       <footer class="drawer-footer">
-        <button type="button" class="toc-top-btn" id="drawer-toc-top" title="回到总结顶部">
-          <svg viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-            <line x1="12" y1="19" x2="12" y2="5"></line>
-            <polyline points="5.5 11.5 12 5 18.5 11.5"></polyline>
-          </svg>
-          <span>回到顶部</span>
-        </button>
-        <div class="footer-actions" id="drawer-footer-actions"></div>
-        <button type="button" class="footer-theme-btn" id="drawer-theme-btn" aria-pressed="false" aria-label="切换为暗色背景" title="切换为暗色背景">
-          ${THEME_MOON_SVG}
-          <span>暗色</span>
-        </button>
+        <div class="tab-group footer-tab-group" role="tablist" aria-label="视图切换">
+          <button type="button" class="tab-btn active" id="tab-summary" role="tab" aria-selected="true">AI 总结</button>
+          <button type="button" class="tab-btn" id="tab-mindmap" role="tab" aria-selected="false">导图</button>
+          <button type="button" class="tab-btn" id="tab-source" role="tab" aria-selected="false" title="查看原文字幕">字幕</button>
+          <button type="button" class="tab-btn" id="tab-parts" role="tab" aria-selected="false" title="查看分P目录" style="display:none;">分P</button>
+        </div>
+        <span class="footer-stats" id="drawer-footer-stats" role="status" aria-live="polite">
+          <span class="footer-stats-primary" id="drawer-footer-stats-primary"></span>
+          <span class="footer-stats-sep" id="drawer-footer-stats-sep" aria-hidden="true" hidden> · </span>
+          <span class="footer-stats-secondary" id="drawer-footer-stats-secondary" hidden></span>
+        </span>
+        <div class="footer-right">
+          <button type="button" class="toc-top-btn" id="drawer-toc-top" title="回到顶部" aria-label="回到顶部">
+            <svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <line x1="12" y1="19" x2="12" y2="5"></line>
+              <polyline points="5.5 11.5 12 5 18.5 11.5"></polyline>
+            </svg>
+          </button>
+          <div class="footer-actions" id="drawer-footer-actions"></div>
+        </div>
       </footer>
 
+      <div class="chat-turn-tip" id="drawer-chat-turn-tip" role="tooltip" hidden></div>
       <div class="drawer-toast" id="drawer-toast" role="status" aria-live="polite"></div>
     `;
 
@@ -602,24 +622,31 @@ export class SummaryDrawer {
     this.dockBtn = this.root.querySelector('#drawer-dock-btn')!;
     this.resizeBadge = this.root.querySelector('#drawer-resize-badge')!;
     this.profileSelect = this.root.querySelector('#drawer-profile-select')!;
-    this.modeSelect = this.root.querySelector('#drawer-mode-select')!;
-    this.modeHintEl = this.root.querySelector('#drawer-classroom-hint')!;
-    this.modeGuideEl = this.root.querySelector('#drawer-mode-guide')!;
+    this.modeControlEl = this.root.querySelector('#drawer-mode-control')!;
+    this.modeBtn = this.root.querySelector('#drawer-mode-btn')!;
+    this.modeBtnLabel = this.root.querySelector('#drawer-mode-btn-label')!;
+    this.modeMenuEl = this.root.querySelector('#drawer-mode-menu')!;
     this.modeGroupButtons = Array.from(
       this.root.querySelectorAll<HTMLButtonElement>('.mode-group-btn[data-mode-group]')
     );
     this.renderModeSelectOptions('browse');
     this.customTemplateBar = this.root.querySelector('#drawer-custom-template-bar')!;
+    this.customPresetOptionsEl = this.root.querySelector('#drawer-custom-preset-options')!;
     this.customPresetDesc = this.root.querySelector('#drawer-custom-preset-desc')!;
+    this.renderCustomTemplateBar();
     this.metaBar = this.root.querySelector('#drawer-meta-bar')!;
     this.bodyEl = this.root.querySelector('#drawer-body')!;
+    this.chatTurnTipEl = this.root.querySelector('#drawer-chat-turn-tip')!;
     this.chatBarEl = this.root.querySelector('#drawer-chat-bar')!;
     this.chatAttachmentsEl = this.root.querySelector('#drawer-chat-attachments')!;
     this.chatImgBtn = this.root.querySelector('#drawer-chat-img-btn')!;
     this.chatImgBadgeEl = this.root.querySelector('#drawer-chat-img-badge')!;
     this.chatInputEl = this.root.querySelector('#drawer-chat-input')!;
     this.chatSendBtn = this.root.querySelector('#drawer-chat-send')!;
-    this.topStats = this.root.querySelector('#drawer-top-stats')!;
+    this.footerStats = this.root.querySelector('#drawer-footer-stats')!;
+    this.footerStatsPrimary = this.root.querySelector('#drawer-footer-stats-primary')!;
+    this.footerStatsSep = this.root.querySelector('#drawer-footer-stats-sep')!;
+    this.footerStatsSecondary = this.root.querySelector('#drawer-footer-stats-secondary')!;
     this.footerActions = this.root.querySelector('#drawer-footer-actions')!;
     this.toastEl = this.root.querySelector('#drawer-toast')!;
     this.tabSummaryBtn = this.root.querySelector('#tab-summary')!;
@@ -631,16 +658,13 @@ export class SummaryDrawer {
     this.historyBtn = this.root.querySelector('#drawer-history-btn')!;
     this.abLoopBtn = this.root.querySelector('#drawer-abloop-btn')!;
     this.abLoopBar = this.root.querySelector('#drawer-abloop-bar')!;
-    this.tocBarEl = this.root.querySelector('#drawer-toc-bar')!;
     this.navEarStackEl = this.root.querySelector('#drawer-nav-ear-stack')!;
     this.navEarBtn = this.root.querySelector('#drawer-nav-ear')!;
     this.navEarLabel = this.root.querySelector('#drawer-nav-ear-label')!;
     this.navEarFollowBtn = this.root.querySelector('#drawer-nav-ear-follow')!;
     this.navEarToggleAllBtn = this.root.querySelector('#drawer-nav-ear-toggle-all')!;
     this.navPopoverEl = this.root.querySelector('#drawer-nav-popover')!;
-    this.tocChipsEl = this.root.querySelector('#drawer-toc-chips')!;
     this.tocTopBtn = this.root.querySelector('#drawer-toc-top')!;
-    this.themeToggleBtn = this.root.querySelector('#drawer-theme-btn')!;
     this.screenshotBtn = this.root.querySelector('#drawer-screenshot-btn')!;
     this.screenshotBadge = this.root.querySelector('#drawer-screenshot-badge')!;
     this.expandBtn = this.root.querySelector('#drawer-expand-btn')!;
@@ -677,7 +701,6 @@ export class SummaryDrawer {
     this.setChromeCollapsed(false, true);
     this.lastChromeScrollTop = this.bodyEl.scrollTop;
     this.root.classList.add('open');
-    this.syncThemeToggleButton();
     this.syncNavEarPlacement();
     this.syncNavEarState();
   }
@@ -690,6 +713,8 @@ export class SummaryDrawer {
     this.clearChromeHoverHideTimer();
     this.setChromeCollapsed(false, true);
     this.closeTocPopover();
+    this.closeFooterMore();
+    this.closeModeMenu();
     this.closeCourseFrameLightbox();
     this.root.classList.remove('open');
   }
@@ -713,24 +738,8 @@ export class SummaryDrawer {
   public setDarkTheme(isDark: boolean): void {
     this.isDark = isDark;
     this.root.classList.toggle('dark', isDark);
-    this.syncThemeToggleButton();
     if (this.activeTab === 'mindmap') {
       this.renderBody();
-    }
-  }
-
-  private syncThemeToggleButton(): void {
-    if (!this.themeToggleBtn) return;
-    if (this.isDark) {
-      this.themeToggleBtn.innerHTML = `${THEME_SUN_SVG}<span>白色</span>`;
-      this.themeToggleBtn.setAttribute('aria-pressed', 'true');
-      this.themeToggleBtn.setAttribute('aria-label', '切换为白色背景');
-      this.themeToggleBtn.title = '当前为暗色背景，点击切换为白色背景';
-    } else {
-      this.themeToggleBtn.innerHTML = `${THEME_MOON_SVG}<span>暗色</span>`;
-      this.themeToggleBtn.setAttribute('aria-pressed', 'false');
-      this.themeToggleBtn.setAttribute('aria-label', '切换为暗色背景');
-      this.themeToggleBtn.title = '当前为白色背景，点击切换为暗色背景';
     }
   }
 
@@ -764,19 +773,46 @@ export class SummaryDrawer {
 
   private renderModeSelectOptions(group: SummaryModeGroup): void {
     const options = getSummaryModeOptionsForGroup(group);
-    const groupOption = getSummaryModeGroupOption(group);
-    this.modeSelect.innerHTML = options
-      .map((opt) => `<option value="${opt.id}" title="${escapeHtml(opt.shortDesc)}">${escapeHtml(opt.label)}</option>`)
+    this.modeMenuEl.dataset.modeGroup = group;
+    this.modeBtn.dataset.modeGroup = group;
+    this.modeMenuEl.innerHTML = options
+      .map((opt) => {
+        const active = opt.id === this.currentMode;
+        return `<div class="mode-menu-item" role="none">
+          <button
+            type="button"
+            class="mode-menu-btn${active ? ' active' : ''}"
+            role="menuitemradio"
+            aria-checked="${active ? 'true' : 'false'}"
+            data-mode-id="${opt.id}"
+          >
+            <span class="mode-menu-label">${escapeHtml(opt.label)}</span>
+            <span class="mode-menu-check" aria-hidden="true">${active ? '✓' : ''}</span>
+          </button>
+          <div class="mode-menu-detail" role="tooltip">
+            <div class="mode-menu-detail-title">${escapeHtml(opt.label)}</div>
+            <div class="mode-menu-detail-desc">${escapeHtml(opt.shortDesc)}</div>
+          </div>
+        </div>`;
+      })
       .join('');
-    this.modeSelect.dataset.modeGroup = groupOption.id;
-    this.modeGuideEl.innerHTML = `
-      <div class="mode-guide-title">${escapeHtml(groupOption.label)} · 这几种模式有什么区别？</div>
-      ${options.map((opt) => `<div class="mode-guide-row"><span class="mode-guide-name">${escapeHtml(opt.label)}</span><span class="mode-guide-desc">${escapeHtml(opt.shortDesc)}</span></div>`).join('')}
-      <div class="mode-guide-tip">悬停即可查看说明；${
-        groupOption.id === 'study'
-          ? '选「自定义模式」后可在下方选择学习模板或使用自己的提示词。'
-          : '选「自定义总结」后可在下方点选具体模板。'
-      }</div>`;
+  }
+
+  public isModeMenuOpen(): boolean {
+    return this.modeMenuOpen || this.modeControlEl.matches(':hover');
+  }
+
+  public closeModeMenu(dismissHover = true): void {
+    this.modeMenuOpen = false;
+    this.modeControlEl.classList.remove('is-open');
+    this.modeBtn.setAttribute('aria-expanded', 'false');
+    if (dismissHover) {
+      this.modeControlEl.classList.add('is-dismissed');
+    }
+    const activeEl = this.shadow.activeElement;
+    if (activeEl instanceof HTMLElement && this.modeControlEl.contains(activeEl)) {
+      activeEl.blur();
+    }
   }
 
   public setMode(mode: SummaryMode, group?: SummaryModeGroup): void {
@@ -787,11 +823,29 @@ export class SummaryDrawer {
     this.currentModeGroup = resolvedGroup;
     this.currentMode = resolvedMode;
     this.groupModeMemory[resolvedGroup] = resolvedMode;
-    if (this.modeSelect.dataset.modeGroup !== resolvedGroup) {
+    if (this.modeMenuEl.dataset.modeGroup !== resolvedGroup) {
       this.renderModeSelectOptions(resolvedGroup);
     }
-    this.modeSelect.value = resolvedMode;
     this.syncModePresentation(resolvedMode);
+  }
+
+  public setCustomTemplates(
+    templates: CustomPromptTemplate[],
+    activeId?: CustomPromptPresetId | string
+  ): void {
+    this.customTemplates = Array.isArray(templates) ? templates : [];
+    if (activeId !== undefined) {
+      this.customPromptPresetId = normalizeCustomPromptPresetId(activeId);
+    }
+    if (
+      this.customTemplates.length > 0 &&
+      !this.customTemplates.some((tpl) => tpl.id === this.customPromptPresetId)
+    ) {
+      this.customPromptPresetId = this.customTemplates[0].id;
+    } else if (this.customTemplates.length === 0) {
+      this.customPromptPresetId = '';
+    }
+    this.renderCustomTemplateBar();
   }
 
   public setCustomPromptPresetId(presetId: CustomPromptPresetId | string): void {
@@ -799,24 +853,70 @@ export class SummaryDrawer {
     this.syncCustomPresetPresentation();
   }
 
+  private renderCustomTemplateBar(): void {
+    const closeBtn = this.customTemplateBar.querySelector<HTMLButtonElement>('#drawer-custom-picker-close');
+    if (closeBtn) {
+      closeBtn.hidden = !(this.customPickerOpen && this.currentMode !== 'custom');
+    }
+    if (this.customTemplates.length === 0) {
+      this.customPresetOptionsEl.innerHTML = `
+        <div class="custom-template-empty">
+          <span>还没有自定义模板</span>
+          <button type="button" class="btn btn-primary btn-xs" data-custom-bar-action="manage">去设置制作模板</button>
+        </div>
+      `;
+      this.customPresetDesc.textContent = '在设置页输入粗略想法，即可用 AI 生成精准提示词并二次编辑。';
+      return;
+    }
+    this.customPresetOptionsEl.innerHTML = this.customTemplates
+      .map(
+        (tpl) =>
+          `<button type="button" class="custom-preset-btn" role="radio" aria-checked="false" data-custom-preset-id="${escapeHtml(tpl.id)}" title="${escapeHtml(tpl.shortDesc)}">${escapeHtml(tpl.label)}</button>`
+      )
+      .join('');
+    this.syncCustomPresetPresentation();
+  }
+
   private syncCustomPresetPresentation(): void {
-    const active = getCustomPromptPresetById(this.customPromptPresetId);
-    this.customPresetDesc.textContent = `${active.label}：${active.shortDesc}`;
+    const closeBtn = this.customTemplateBar.querySelector<HTMLButtonElement>('#drawer-custom-picker-close');
+    if (closeBtn) {
+      closeBtn.hidden = !(this.customPickerOpen && this.currentMode !== 'custom');
+    }
+    if (this.customTemplates.length === 0) return;
+    const isActiveCustom = this.currentMode === 'custom';
+    const active =
+      (this.customPromptPresetId
+        ? this.customTemplates.find((tpl) => tpl.id === this.customPromptPresetId)
+        : undefined) ?? this.customTemplates[0];
+    this.customPresetDesc.textContent = active
+      ? `${isActiveCustom ? '当前模板 · ' : '点击选用 · '}${active.label}：${active.shortDesc}`
+      : '';
     this.customTemplateBar.querySelectorAll<HTMLButtonElement>('[data-custom-preset-id]').forEach((btn) => {
-      const selected = btn.dataset.customPresetId === active.id;
+      const selected = isActiveCustom && btn.dataset.customPresetId === active?.id;
       btn.classList.toggle('active', selected);
       btn.setAttribute('aria-checked', selected ? 'true' : 'false');
-      btn.tabIndex = selected ? 0 : -1;
+      btn.tabIndex = btn.dataset.customPresetId === active?.id ? 0 : -1;
     });
   }
 
   private syncModePresentation(mode: SummaryMode): void {
     const isClassroom = mode === 'classroom';
     const isStudy = this.currentModeGroup === 'study';
-    this.modeHintEl.hidden = !isClassroom;
-    this.customTemplateBar.hidden = mode !== 'custom';
-    this.modeSelect.classList.toggle('is-classroom', isClassroom);
-    this.modeSelect.classList.toggle('is-study', isStudy);
+    const options = getSummaryModeOptionsForGroup(this.currentModeGroup);
+    const activeOpt = options.find((opt) => opt.id === mode) ?? options[0];
+    this.customTemplateBar.hidden = !this.customPickerOpen && mode !== 'custom';
+    this.modeBtn.classList.toggle('is-classroom', isClassroom);
+    this.modeBtn.classList.toggle('is-study', isStudy);
+    if (activeOpt) {
+      this.modeBtnLabel.textContent = activeOpt.label;
+    }
+    this.modeMenuEl.querySelectorAll<HTMLButtonElement>('.mode-menu-btn[data-mode-id]').forEach((btn) => {
+      const active = btn.dataset.modeId === mode;
+      btn.classList.toggle('active', active);
+      btn.setAttribute('aria-checked', active ? 'true' : 'false');
+      const checkEl = btn.querySelector('.mode-menu-check');
+      if (checkEl) checkEl.textContent = active ? '✓' : '';
+    });
     this.modeGroupButtons.forEach((btn) => {
       const active = btn.dataset.modeGroup === this.currentModeGroup;
       btn.classList.toggle('active', active);
@@ -824,7 +924,7 @@ export class SummaryDrawer {
     });
     this.root.dataset.summaryMode = mode;
     this.root.dataset.summaryModeGroup = this.currentModeGroup;
-    if (mode === 'custom') this.syncCustomPresetPresentation();
+    this.renderCustomTemplateBar();
   }
 
   private requestModeChange(nextMode: SummaryMode, nextGroup: SummaryModeGroup): void {
@@ -832,7 +932,19 @@ export class SummaryDrawer {
     const mode = isSummaryModeInGroup(group, nextMode)
       ? nextMode
       : getDefaultSummaryModeForGroup(group);
-    if (group === this.currentModeGroup && mode === this.currentMode) return;
+    if (mode === 'custom') {
+      // 选择「自定义」仅展开模板选择栏，不提前弹确认框、不消耗 Token；等用户选定具体模板再执行。
+      this.customPickerOpen = true;
+      this.customPickerGroup = group;
+      this.customTemplateBar.hidden = false;
+      this.renderCustomTemplateBar();
+      return;
+    }
+    if (group === this.currentModeGroup && mode === this.currentMode) {
+      this.customPickerOpen = false;
+      this.syncModePresentation(mode);
+      return;
+    }
     if (
       this.hasRegenerableResult() &&
       !window.confirm('切换大类或总结模式将替换当前摘要并重新生成（无可用缓存时会再次调用模型）。是否继续？')
@@ -840,13 +952,13 @@ export class SummaryDrawer {
       this.setMode(this.currentMode, this.currentModeGroup);
       return;
     }
+    this.customPickerOpen = false;
     this.currentModeGroup = group;
     this.currentMode = mode;
     this.groupModeMemory[group] = mode;
-    if (this.modeSelect.dataset.modeGroup !== group) {
+    if (this.modeMenuEl.dataset.modeGroup !== group) {
       this.renderModeSelectOptions(group);
     }
-    this.modeSelect.value = mode;
     this.syncModePresentation(mode);
     this.callbacks.onModeChange(mode, group);
   }
@@ -900,6 +1012,19 @@ export class SummaryDrawer {
     this.navEarBtn.classList.remove('open');
     this.navEarBtn.setAttribute('aria-expanded', 'false');
     this.scheduleChromeHoverHide(0);
+  }
+
+  public isFooterMoreOpen(): boolean {
+    return this.footerMoreOpen;
+  }
+
+  public closeFooterMore(): void {
+    if (!this.footerMoreOpen) return;
+    this.footerMoreOpen = false;
+    const menu = this.footerActions.querySelector<HTMLElement>('#drawer-footer-more-menu');
+    const btn = this.footerActions.querySelector<HTMLButtonElement>('#drawer-footer-more-btn');
+    if (menu) menu.hidden = true;
+    if (btn) btn.setAttribute('aria-expanded', 'false');
   }
 
   public cancelEditing(): void {
@@ -1018,6 +1143,11 @@ export class SummaryDrawer {
     if (this.activeTab === 'history' && this.historyQaOpen) {
       this.renderHistoryQaSectionOnly();
     }
+  }
+
+  public setFloatingChatEnabled(enabled: boolean): void {
+    this.floatingChatEnabled = enabled;
+    this.updateChatBarVisibility();
   }
 
   public setChatState(
@@ -1168,6 +1298,7 @@ export class SummaryDrawer {
   }
 
   public switchTab(tab: ActiveTab): void {
+    this.closeFooterMore();
     this.activeTab = tab;
     this.syncTabActiveClass();
     if (tab === 'summary' && this.viewState.kind === 'done') {
@@ -1274,11 +1405,7 @@ export class SummaryDrawer {
   private applyCourseNoteTimeClass(currentTime: number, allowAutoFollow = false): void {
     const state = this.viewState;
     if (state.kind !== 'course_note') return;
-    let active = -1;
-    state.note.sections.forEach((section, i) => {
-      const t = section.time;
-      if (t && currentTime >= t.startSeconds && currentTime < t.endSeconds) active = i;
-    });
+    const active = findActiveCourseNoteSectionIndex(state.note.sections, currentTime);
     const chosen = active >= 0 ? active : this.courseNoteActiveIndex;
     this.bodyEl.querySelectorAll<HTMLElement>('.cn-section').forEach((el, i) => {
       el.classList.toggle('is-current', i === chosen);
@@ -2111,10 +2238,11 @@ export class SummaryDrawer {
           : Boolean(section.addedToReviewCards);
         const willBeSaved = !wasSaved;
         if (cardText) {
+          const visibleTime = shouldDisplayCourseNoteSectionTime(section) ? section.time : undefined;
           this.callbacks.onAddBookmark({
             text: cardText,
-            seconds: section.time?.startSeconds,
-            timeLabel: section.time?.start
+            seconds: visibleTime?.startSeconds,
+            timeLabel: visibleTime?.start
           });
         }
         const nextNote = cloneCourseNote(this.viewState.note);
@@ -2500,7 +2628,7 @@ export class SummaryDrawer {
       !this.isEditingSummary &&
       this.context !== null &&
       this.specialReport === null;
-    this.chatBarEl.style.display = canChat ? 'flex' : 'none';
+    this.chatBarEl.style.display = canChat && !this.floatingChatEnabled ? 'flex' : 'none';
     const busy = this.chatStreamingText !== null;
     this.chatSendBtn.disabled = busy;
     this.chatImgBtn.disabled = busy;
@@ -2797,7 +2925,7 @@ export class SummaryDrawer {
       this.navEarBtn.setAttribute('aria-expanded', String(this.tocPopoverOpen));
       if (this.tocPopoverOpen) {
         if (this.navPopoverMode === 'toc') {
-          this.syncActiveTocVisuals(false);
+          this.syncActiveTocVisuals();
         } else {
           this.navPopoverEl.querySelectorAll<HTMLElement>('.cn-outline-link').forEach((el, i) => {
             el.classList.toggle('is-active', i === this.courseNoteActiveIndex);
@@ -2831,17 +2959,6 @@ export class SummaryDrawer {
       this.syncChromeToScrollPosition();
     });
 
-    this.tocChipsEl.addEventListener(
-      'wheel',
-      (e) => {
-        if (Math.abs(e.deltaY) > Math.abs(e.deltaX) && this.tocChipsEl.scrollWidth > this.tocChipsEl.clientWidth) {
-          e.preventDefault();
-          this.tocChipsEl.scrollLeft += e.deltaY;
-        }
-      },
-      { passive: false }
-    );
-
     const handleTocJumpClick = (e: MouseEvent) => {
       const targetEl = e.target as HTMLElement | null;
       const outlineBtn = targetEl?.closest<HTMLButtonElement>('button[data-cn-action="outline"]');
@@ -2859,11 +2976,11 @@ export class SummaryDrawer {
       if (!tocId) return;
       this.jumpToTocSection(tocId);
     };
-    this.tocChipsEl.addEventListener('click', handleTocJumpClick);
     this.navPopoverEl.addEventListener('click', handleTocJumpClick);
 
     this.tocTopBtn.addEventListener('click', () => {
       this.closeTocPopover();
+      this.closeFooterMore();
       this.tocJumpLockUntil = 0;
       // 回顶是用户明确的“离开当前阅读位置”动作：自动隐藏模式下先把顶栏
       // 无补偿展开，避免首帧向上滚动触发锚点补偿而取消平滑回顶。
@@ -2874,30 +2991,35 @@ export class SummaryDrawer {
       this.bodyEl.scrollTo({ top: 0, behavior: 'smooth' });
     });
 
-    this.themeToggleBtn.addEventListener('click', () => {
-      const nextDark = !this.isDark;
-      this.setDarkTheme(nextDark);
-      this.callbacks.onToggleTheme?.(nextDark);
-    });
-
     this.root.addEventListener('click', (e) => {
-      if (!this.tocPopoverOpen) return;
       const target = e.target as Node | null;
-      if (target && (this.navEarStackEl.contains(target) || this.navPopoverEl.contains(target))) {
-        return;
+      if (this.tocPopoverOpen) {
+        if (!(target && (this.navEarStackEl.contains(target) || this.navPopoverEl.contains(target)))) {
+          this.closeTocPopover();
+        }
       }
-      this.closeTocPopover();
+      if (this.footerMoreOpen) {
+        const moreWrap = this.footerActions.querySelector<HTMLElement>('#drawer-footer-more-wrap');
+        if (!(target && moreWrap?.contains(target))) {
+          this.closeFooterMore();
+        }
+      }
+      if (this.modeMenuOpen && !(target && this.modeControlEl.contains(target))) {
+        this.closeModeMenu(false);
+      }
     });
 
     this.bodyEl.addEventListener(
       'scroll',
       () => {
         this.updateChromeOnBodyScroll();
+        this.hideChatTurnTip();
         if (this.tocScrollRafPending) return;
         this.tocScrollRafPending = true;
         window.requestAnimationFrame(() => {
           this.tocScrollRafPending = false;
           this.updateTocScrollState();
+          this.updateChatTurnRailActive();
         });
       },
       { passive: true }
@@ -3272,13 +3394,60 @@ export class SummaryDrawer {
       }
     });
 
-    this.modeSelect.addEventListener('change', () => {
-      const nextMode = this.modeSelect.value as SummaryMode;
-      if (!isSummaryModeInGroup(this.currentModeGroup, nextMode)) {
-        this.modeSelect.value = this.currentMode;
-        return;
+    this.modeControlEl.addEventListener('pointerleave', () => {
+      this.modeControlEl.classList.remove('is-dismissed');
+    });
+
+    this.modeBtn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      this.modeControlEl.classList.remove('is-dismissed');
+      this.modeMenuOpen = !this.modeMenuOpen;
+      this.modeControlEl.classList.toggle('is-open', this.modeMenuOpen);
+      this.modeBtn.setAttribute('aria-expanded', String(this.modeMenuOpen));
+      if (!this.modeMenuOpen) {
+        this.modeControlEl.classList.add('is-dismissed');
       }
+    });
+
+    this.modeBtn.addEventListener('keydown', (e) => {
+      if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+        e.preventDefault();
+        this.modeControlEl.classList.remove('is-dismissed');
+        this.modeMenuOpen = true;
+        this.modeControlEl.classList.add('is-open');
+        this.modeBtn.setAttribute('aria-expanded', 'true');
+        const items = Array.from(this.modeMenuEl.querySelectorAll<HTMLButtonElement>('.mode-menu-btn'));
+        const target = e.key === 'ArrowUp' ? items[items.length - 1] : items[0];
+        target?.focus();
+      }
+    });
+
+    this.modeMenuEl.addEventListener('click', (e) => {
+      const btn = (e.target as HTMLElement | null)?.closest<HTMLButtonElement>('.mode-menu-btn[data-mode-id]');
+      if (!btn) return;
+      const nextMode = btn.dataset.modeId as SummaryMode;
+      this.closeModeMenu(true);
+      if (!isSummaryModeInGroup(this.currentModeGroup, nextMode)) return;
       this.requestModeChange(nextMode, this.currentModeGroup);
+    });
+
+    this.modeMenuEl.addEventListener('keydown', (e) => {
+      const items = Array.from(this.modeMenuEl.querySelectorAll<HTMLButtonElement>('.mode-menu-btn'));
+      if (items.length === 0) return;
+      const idx = items.indexOf(this.shadow.activeElement as HTMLButtonElement);
+      if (e.key === 'ArrowDown') {
+        e.preventDefault();
+        items[(idx + 1) % items.length]?.focus();
+      } else if (e.key === 'ArrowUp') {
+        e.preventDefault();
+        items[(idx - 1 + items.length) % items.length]?.focus();
+      } else if (e.key === 'Home') {
+        e.preventDefault();
+        items[0]?.focus();
+      } else if (e.key === 'End') {
+        e.preventDefault();
+        items[items.length - 1]?.focus();
+      }
     });
 
     this.modeGroupButtons.forEach((btn) => {
@@ -3290,19 +3459,63 @@ export class SummaryDrawer {
       });
     });
 
-    this.customTemplateBar.querySelectorAll<HTMLButtonElement>('[data-custom-preset-id]').forEach((btn) => {
-      btn.addEventListener('click', () => {
-        const nextPreset = normalizeCustomPromptPresetId(btn.dataset.customPresetId);
-        if (nextPreset === this.customPromptPresetId) return;
-        if (
-          this.hasRegenerableResult() &&
-          !window.confirm('切换自定义模板将替换当前摘要，并按新模板重新生成。是否继续？')
-        ) {
-          return;
+    this.customTemplateBar.addEventListener('click', (e) => {
+      const target = e.target as HTMLElement | null;
+      const barActionBtn = target?.closest<HTMLButtonElement>('[data-custom-bar-action]');
+      if (barActionBtn) {
+        const action = barActionBtn.dataset.customBarAction;
+        if (action === 'manage') {
+          this.callbacks.onOpenOptions('custom-templates');
+        } else if (action === 'close') {
+          this.customPickerOpen = false;
+          this.syncModePresentation(this.currentMode);
         }
-        this.setCustomPromptPresetId(nextPreset);
-        this.callbacks.onCustomPromptPresetChange?.(nextPreset);
-      });
+        return;
+      }
+      const btn = target?.closest<HTMLButtonElement>('[data-custom-preset-id]');
+      if (!btn) return;
+      const nextId = normalizeCustomPromptPresetId(btn.dataset.customPresetId);
+      const tpl = this.customTemplates.find((item) => item.id === nextId);
+      if (!tpl) return;
+      const targetGroup = this.customPickerOpen ? this.customPickerGroup : this.currentModeGroup;
+      if (
+        this.currentMode === 'custom' &&
+        this.currentModeGroup === targetGroup &&
+        this.customPromptPresetId === nextId
+      ) {
+        this.customPickerOpen = false;
+        this.syncModePresentation('custom');
+        return;
+      }
+      if (
+        this.hasRegenerableResult() &&
+        !window.confirm(`按自定义模板「${tpl.label}」生成将替换当前摘要，是否继续？`)
+      ) {
+        return;
+      }
+      this.customPickerOpen = false;
+      this.currentModeGroup = targetGroup;
+      this.currentMode = 'custom';
+      this.groupModeMemory[targetGroup] = 'custom';
+      this.customPromptPresetId = nextId;
+      if (this.modeMenuEl.dataset.modeGroup !== targetGroup) {
+        this.renderModeSelectOptions(targetGroup);
+      }
+      this.syncModePresentation('custom');
+      this.callbacks.onCustomPromptPresetChange?.(nextId, targetGroup);
+    });
+
+    this.customPresetOptionsEl.addEventListener('pointerover', (e) => {
+      const btn = (e.target as HTMLElement | null)?.closest<HTMLButtonElement>('[data-custom-preset-id]');
+      if (!btn) return;
+      const tpl = this.customTemplates.find((item) => item.id === btn.dataset.customPresetId);
+      if (tpl) {
+        this.customPresetDesc.textContent = `${tpl.label}：${tpl.shortDesc}`;
+      }
+    });
+
+    this.customPresetOptionsEl.addEventListener('pointerleave', () => {
+      this.syncCustomPresetPresentation();
     });
 
     this.tabSummaryBtn.addEventListener('click', () => this.switchTab('summary'));
@@ -3451,9 +3664,14 @@ export class SummaryDrawer {
     this.bodyEl.addEventListener('wheel', markUserScrollIntent, { passive: true });
     this.bodyEl.addEventListener('touchstart', markUserScrollIntent, { passive: true });
     this.bodyEl.addEventListener('mouseover', (e) => {
-      if (this.viewState.kind !== 'course_note') return;
       const target = e.target as Element | null;
       if (!target) return;
+      const chatTick = target.closest<HTMLButtonElement>('[data-chat-rail-turn]');
+      if (chatTick) {
+        this.showChatTurnTip(chatTick);
+        return;
+      }
+      if (this.viewState.kind !== 'course_note') return;
       const board = target.closest<HTMLElement>('.cn-board[data-cn-board-id]');
       if (board) {
         const bid = board.dataset.cnBoardId || '';
@@ -3474,10 +3692,14 @@ export class SummaryDrawer {
       }
     });
     this.bodyEl.addEventListener('mouseout', (e) => {
-      if (this.viewState.kind !== 'course_note') return;
       const target = e.target as Element | null;
       const related = e.relatedTarget as Element | null;
       if (!target) return;
+      const chatTick = target.closest<HTMLButtonElement>('[data-chat-rail-turn]');
+      if (chatTick && (!related || !related.closest('[data-chat-rail-turn]'))) {
+        this.hideChatTurnTip();
+      }
+      if (this.viewState.kind !== 'course_note') return;
       const board = target.closest<HTMLElement>('.cn-board[data-cn-board-id]');
       if (board && (!related || !board.contains(related))) {
         this.bodyEl.querySelectorAll<HTMLElement>('.cn-annotation.is-active').forEach((ann) => {
@@ -3487,6 +3709,16 @@ export class SummaryDrawer {
       const timeEl = target.closest<HTMLElement>('.cn-section-time, .cn-time-link');
       if (timeEl && (!related || !timeEl.contains(related))) {
         timeEl.closest<HTMLElement>('.cn-section')?.classList.remove('is-time-hovering');
+      }
+    });
+    this.bodyEl.addEventListener('focusin', (e) => {
+      const chatTick = (e.target as Element | null)?.closest<HTMLButtonElement>('[data-chat-rail-turn]');
+      if (chatTick) this.showChatTurnTip(chatTick);
+    });
+    this.bodyEl.addEventListener('focusout', (e) => {
+      const related = e.relatedTarget as Element | null;
+      if (!related || !related.closest('[data-chat-rail-turn]')) {
+        this.hideChatTurnTip();
       }
     });
 
@@ -3499,6 +3731,15 @@ export class SummaryDrawer {
       if (rawTarget.closest('[data-cn-action="import-all-shots"]')) {
         e.preventDefault();
       }
+      const chatTick = rawTarget.closest<HTMLButtonElement>('[data-chat-rail-turn]');
+      if (chatTick) {
+        const idx = Number(chatTick.dataset.chatRailTurn);
+        if (Number.isInteger(idx) && idx >= 0) {
+          this.jumpToDrawerChatTurn(idx);
+        }
+        return;
+      }
+
       if (this.handleCourseNoteClick(rawTarget)) return;
 
       // 兼容 SVG 思维导图节点点击跳转
@@ -3754,7 +3995,7 @@ export class SummaryDrawer {
         }
       } else if (input.id === 'summary-editor-textarea') {
         this.editDraftMarkdown = input.value;
-        this.topStats.textContent = `正在自由编辑 · 当前 ${this.editDraftMarkdown.length} 字（Ctrl+Enter 保存）`;
+        this.setFooterStats(`自由编辑 · ${this.editDraftMarkdown.length} 字`, 'Ctrl+Enter 保存');
       }
     });
 
@@ -3798,6 +4039,15 @@ export class SummaryDrawer {
       const btn = (e.target as HTMLElement | null)?.closest<HTMLButtonElement>('button[data-action]');
       if (!btn) return;
       const action = btn.dataset.action;
+      if (action === 'toggle-more') {
+        e.stopPropagation();
+        this.footerMoreOpen = !this.footerMoreOpen;
+        const menu = this.footerActions.querySelector<HTMLElement>('#drawer-footer-more-menu');
+        if (menu) menu.hidden = !this.footerMoreOpen;
+        btn.setAttribute('aria-expanded', String(this.footerMoreOpen));
+        return;
+      }
+      this.closeFooterMore();
       if (action === 'abort') {
         this.callbacks.onAbort();
       } else if (action === 'regenerate') {
@@ -3827,23 +4077,32 @@ export class SummaryDrawer {
     this.tabMindmapBtn.classList.toggle('active', this.activeTab === 'mindmap');
     this.tabSourceBtn.classList.toggle('active', this.activeTab === 'source');
     this.tabPartsBtn.classList.toggle('active', this.activeTab === 'parts');
+    this.tabSummaryBtn.setAttribute('aria-selected', String(this.activeTab === 'summary'));
+    this.tabMindmapBtn.setAttribute('aria-selected', String(this.activeTab === 'mindmap'));
+    this.tabSourceBtn.setAttribute('aria-selected', String(this.activeTab === 'source'));
+    this.tabPartsBtn.setAttribute('aria-selected', String(this.activeTab === 'parts'));
     this.historyBtn.classList.toggle('active-btn', this.activeTab === 'history');
     this.bookmarksBtn.classList.toggle('active-btn', this.activeTab === 'bookmarks');
   }
 
   private updateTabLabels(): void {
     if (!this.context) {
-      this.tabSourceBtn.textContent = '原文字幕';
+      this.tabSourceBtn.textContent = '字幕';
+      this.tabSourceBtn.title = '查看原文字幕';
       this.tabPartsBtn.style.display = 'none';
       return;
     }
-    this.tabSourceBtn.textContent =
-      this.context.source === 'fallback'
-        ? `热评 (${this.context.comments.length})`
-        : `字幕 (${this.context.subtitleCount})`;
-    this.tabPartsBtn.style.display = this.context.totalPages > 1 ? 'inline-block' : 'none';
+    if (this.context.source === 'fallback') {
+      this.tabSourceBtn.textContent = `热评(${this.context.comments.length})`;
+      this.tabSourceBtn.title = `查看热评（共 ${this.context.comments.length} 条）`;
+    } else {
+      this.tabSourceBtn.textContent = `字幕(${this.context.subtitleCount})`;
+      this.tabSourceBtn.title = `查看原文字幕（共 ${this.context.subtitleCount} 句）`;
+    }
+    this.tabPartsBtn.style.display = this.context.totalPages > 1 ? 'inline-flex' : 'none';
     if (this.context.totalPages > 1) {
-      this.tabPartsBtn.textContent = `分P (${this.context.totalPages})`;
+      this.tabPartsBtn.textContent = `分P(${this.context.totalPages})`;
+      this.tabPartsBtn.title = `查看分P目录（共 ${this.context.totalPages}P）`;
     }
   }
 
@@ -3912,7 +4171,8 @@ export class SummaryDrawer {
     const s = this.viewState;
     if (s.kind !== 'streaming') return;
     const charCount = s.markdown.length;
-    this.topStats.textContent = charCount > 0 ? `正在输出 · 已生成 ${charCount} 字` : '处理中…';
+    this.setFooterStats(charCount > 0 ? '正在输出' : '处理中…', charCount > 0 ? `已生成 ${charCount} 字` : '');
+    this.footerMoreOpen = false;
     const abortBtn = this.footerActions.querySelector<HTMLButtonElement>('button[data-action="abort"]');
     if (!abortBtn) {
       this.footerActions.innerHTML =
@@ -4114,8 +4374,6 @@ export class SummaryDrawer {
     this.tocElements.clear();
     this.tocSignature = '';
     this.activeTocId = null;
-    this.tocBarEl.classList.remove('visible');
-    this.tocChipsEl.innerHTML = '';
     this.syncNavEarState();
   }
 
@@ -4182,21 +4440,14 @@ export class SummaryDrawer {
       this.renderSummaryTocUi();
     }
 
-    this.tocBarEl.classList.add('visible');
     this.updateTocScrollState();
   }
 
   private renderSummaryTocUi(): void {
-    this.tocChipsEl.innerHTML = this.tocItems
-      .map(
-        (item) =>
-          `<button type="button" class="toc-chip${item.depth > 0 ? ' sub' : ''}" data-toc-id="${escapeHtml(item.id)}" title="${escapeHtml(item.text)}">${escapeHtml(item.shortText)}</button>`
-      )
-      .join('');
     if (this.navPopoverMode === 'toc') {
       this.renderNavPopoverTocHtml();
       if (this.tocPopoverOpen) {
-        this.syncActiveTocVisuals(false);
+        this.syncActiveTocVisuals();
       }
     }
     this.syncNavEarState();
@@ -4218,7 +4469,7 @@ export class SummaryDrawer {
 
     this.activeTocId = tocId;
     this.tocJumpLockUntil = Date.now() + 950;
-    this.syncActiveTocVisuals(true);
+    this.syncActiveTocVisuals();
 
     if (this.tocFlashTimer !== null) {
       window.clearTimeout(this.tocFlashTimer);
@@ -4260,7 +4511,7 @@ export class SummaryDrawer {
     const nextActive = findActiveTocId(positions, 56, isAtBottom);
     if (nextActive && nextActive !== this.activeTocId) {
       this.activeTocId = nextActive;
-      this.syncActiveTocVisuals(true);
+      this.syncActiveTocVisuals();
     }
   }
 
@@ -4424,27 +4675,7 @@ export class SummaryDrawer {
     }
   }
 
-  private syncActiveTocVisuals(scrollActiveChip: boolean): void {
-    const chips = this.tocChipsEl.querySelectorAll<HTMLButtonElement>('button[data-toc-id]');
-    chips.forEach((chip) => {
-      const isActive = chip.dataset.tocId === this.activeTocId;
-      chip.classList.toggle('active', isActive);
-      if (isActive && scrollActiveChip) {
-        const chipLeft = chip.offsetLeft;
-        const chipRight = chipLeft + chip.offsetWidth;
-        const stripLeft = this.tocChipsEl.scrollLeft;
-        const stripRight = stripLeft + this.tocChipsEl.clientWidth;
-        if (chipLeft < stripLeft + 8) {
-          this.tocChipsEl.scrollTo({ left: Math.max(0, chipLeft - 12), behavior: 'smooth' });
-        } else if (chipRight > stripRight - 8) {
-          this.tocChipsEl.scrollTo({
-            left: Math.max(0, chipRight - this.tocChipsEl.clientWidth + 12),
-            behavior: 'smooth'
-          });
-        }
-      }
-    });
-
+  private syncActiveTocVisuals(): void {
     const popItems = this.navPopoverEl.querySelectorAll<HTMLButtonElement>('button[data-toc-id]');
     popItems.forEach((btn) => {
       btn.classList.toggle('active', btn.dataset.tocId === this.activeTocId);
@@ -4640,6 +4871,8 @@ export class SummaryDrawer {
     this.chatRenderDeferred = false;
     if (!hasChat) {
       host.innerHTML = '';
+      this.hideChatTurnTip();
+      this.activeChatTurnIndex = -1;
       if (syncToc && this.activeTab === 'summary') {
         this.refreshSummaryToc();
       }
@@ -4649,9 +4882,13 @@ export class SummaryDrawer {
     const forceBottom = this.forceScrollChatBottom;
     const shouldStickBottom = this.isNearBottom() || forceBottom;
     this.forceScrollChatBottom = false;
+    const railItems = buildChatTurnRailItems(this.chatHistory);
+    let userTurnCounter = 0;
     const turnsHtml = this.chatHistory
       .map((turn, turnIdx) => {
         if (turn.role === 'user') {
+          const uIdx = userTurnCounter;
+          userTurnCounter += 1;
           const safeImgs = (turn.images ?? []).filter(
             (src): src is string => typeof src === 'string' && SAFE_CHAT_IMAGE_DATA_URL.test(src.trim())
           );
@@ -4664,7 +4901,7 @@ export class SummaryDrawer {
                   )
                   .join('')}</div>`
               : '';
-          return `<div class="chat-msg user">${imgsHtml}<div class="chat-msg-text">${escapeHtml(turn.content)}</div></div>`;
+          return `<div class="chat-msg user" data-chat-user-turn="${uIdx}">${imgsHtml}<div class="chat-msg-text">${escapeHtml(turn.content)}</div></div>`;
         }
         return `<div class="chat-msg assistant"><div class="markdown-body">${renderMarkdown(turn.content)}</div></div>`;
       })
@@ -4679,15 +4916,30 @@ export class SummaryDrawer {
           }<span class="streaming-cursor" aria-hidden="true"></span></div></div>`
         : '';
 
+    if (railItems.length > 0 && (this.activeChatTurnIndex < 0 || this.activeChatTurnIndex >= railItems.length || shouldStickBottom)) {
+      this.activeChatTurnIndex = railItems.length - 1;
+    }
+    const railHtml =
+      railItems.length > 0
+        ? `<nav class="chat-turn-rail" aria-label="追问轮次导航">${renderChatTurnRailButtonsHtml(railItems, {
+            className: 'chat-turn-tick',
+            dataAttr: 'data-chat-rail-turn',
+            activeIndex: this.activeChatTurnIndex
+          })}</nav>`
+        : '';
+
     host.innerHTML = `
       <section class="chat-section">
         <div class="section-sub-head">
-          <span>针对本视频的延伸追问（${Math.ceil(this.chatHistory.length / 2)} 轮）</span>
+          <span>针对本视频的延伸追问（${railItems.length} 轮）</span>
           <button type="button" class="btn btn-xs" data-action="clear-chat">清空对话</button>
         </div>
-        <div class="chat-messages">
-          ${turnsHtml}
-          ${streamingHtml}
+        <div class="chat-messages-shell">
+          ${railHtml}
+          <div class="chat-messages">
+            ${turnsHtml}
+            ${streamingHtml}
+          </div>
         </div>
       </section>
     `;
@@ -4712,10 +4964,97 @@ export class SummaryDrawer {
           if (this.activeTab === 'summary') {
             this.bodyEl.scrollTo({ top: this.bodyEl.scrollHeight, behavior: 'instant' });
             this.lastChromeScrollTop = this.bodyEl.scrollTop;
+            this.updateChatTurnRailActive();
           }
         });
       }
     }
+    this.updateChatTurnRailActive();
+  }
+
+  private updateChatTurnRailActive(): void {
+    if (Date.now() < this.chatTurnJumpLockUntil) return;
+    const rail = this.bodyEl.querySelector<HTMLElement>('.chat-turn-rail');
+    if (!rail) return;
+    const nodes = Array.from(this.bodyEl.querySelectorAll<HTMLElement>('[data-chat-user-turn]'));
+    if (nodes.length === 0) return;
+    const bodyRect = this.bodyEl.getBoundingClientRect();
+    const positions = nodes.map((el) => ({
+      index: Number(el.dataset.chatUserTurn),
+      top: el.getBoundingClientRect().top - bodyRect.top
+    }));
+    const nextActive = findActiveTurnIndex(positions, 0, 72);
+    if (nextActive < 0) return;
+    this.activeChatTurnIndex = nextActive;
+    rail.querySelectorAll<HTMLButtonElement>('.chat-turn-tick').forEach((btn) => {
+      const active = Number(btn.dataset.chatRailTurn) === nextActive;
+      btn.classList.toggle('is-active', active);
+      btn.setAttribute('aria-current', active ? 'true' : 'false');
+    });
+  }
+
+  private showChatTurnTip(tick: HTMLButtonElement): void {
+    const label = tick.dataset.turnLabel || '';
+    const preview = tick.dataset.turnPreview || '';
+    const hasImg = tick.dataset.turnImages === '1';
+    this.chatTurnTipEl.innerHTML = `
+      <div class="chat-turn-tip-head">
+        <span>${escapeHtml(label)}</span>
+        ${hasImg ? '<span class="chat-turn-tip-img">含图片</span>' : ''}
+      </div>
+      <div class="chat-turn-tip-text">${escapeHtml(preview)}</div>
+    `;
+    this.chatTurnTipEl.hidden = false;
+    const tickRect = tick.getBoundingClientRect();
+    const tipRect = this.chatTurnTipEl.getBoundingClientRect();
+    const vw = document.documentElement.clientWidth || window.innerWidth;
+    const vh = document.documentElement.clientHeight || window.innerHeight;
+    const tipW = tipRect.width || 220;
+    const tipH = tipRect.height || 48;
+    // 优先在抽屉左侧外沿展示（不遮正文），空间不足时翻转到刻度右侧。
+    // .drawer-root 带 transform: translateX(0)，内部 position: fixed 以 .drawer-root padding box 为包含块，需换算为相对坐标。
+    const rootRect = this.root.getBoundingClientRect();
+    let viewportLeft = rootRect.left - tipW - 8;
+    if (viewportLeft < 10) {
+      viewportLeft = Math.min(vw - tipW - 10, tickRect.right + 10);
+    }
+    const viewportTop = Math.max(
+      10,
+      Math.min(vh - tipH - 10, tickRect.top + tickRect.height / 2 - tipH / 2)
+    );
+    this.chatTurnTipEl.style.left = `${Math.round(viewportLeft - rootRect.left - this.root.clientLeft)}px`;
+    this.chatTurnTipEl.style.top = `${Math.round(viewportTop - rootRect.top - this.root.clientTop)}px`;
+  }
+
+  private hideChatTurnTip(): void {
+    if (this.chatTurnTipEl) {
+      this.chatTurnTipEl.hidden = true;
+    }
+  }
+
+  private jumpToDrawerChatTurn(turnIndex: number): void {
+    const target = this.bodyEl.querySelector<HTMLElement>(`[data-chat-user-turn="${turnIndex}"]`);
+    if (!target) return;
+    this.activeChatTurnIndex = turnIndex;
+    this.chatTurnJumpLockUntil = Date.now() + 750;
+    this.bodyEl.querySelectorAll<HTMLButtonElement>('[data-chat-rail-turn]').forEach((btn) => {
+      const active = Number(btn.dataset.chatRailTurn) === turnIndex;
+      btn.classList.toggle('is-active', active);
+      btn.setAttribute('aria-current', active ? 'true' : 'false');
+    });
+    this.courseNoteUserScrollLockUntil = Date.now() + 6000;
+    if (
+      !this.chromeCollapsed &&
+      this.bodyEl.scrollHeight > this.bodyEl.clientHeight + this.getChromeCollapseThreshold()
+    ) {
+      this.setChromeCollapsed(true, true, false);
+    }
+    this.scrollBodyToElement(target, 'top');
+    target.classList.remove('is-flash');
+    void target.offsetWidth;
+    target.classList.add('is-flash');
+    window.setTimeout(() => target.classList.remove('is-flash'), 1200);
+    this.hideChatTurnTip();
   }
 
   private renderMindmapTab(): void {
@@ -5454,27 +5793,87 @@ export class SummaryDrawer {
       .join('');
   }
 
+  private renderFooterMoreControls(opts: {
+    editLabel: string;
+    editTitle: string;
+    editActive?: boolean;
+    copyTitle: string;
+    exportTitle: string;
+    posterTitle: string;
+  }): string {
+    const moreOpen = this.footerMoreOpen;
+    const editActive = Boolean(opts.editActive);
+    return `
+      <button type="button" class="btn btn-primary btn-xs footer-regen-btn" data-action="regenerate">重新生成</button>
+      <div class="footer-more-wrap" id="drawer-footer-more-wrap">
+        <button
+          type="button"
+          class="btn btn-xs footer-more-btn${editActive ? ' is-active' : ''}"
+          id="drawer-footer-more-btn"
+          data-action="toggle-more"
+          aria-haspopup="menu"
+          aria-expanded="${moreOpen ? 'true' : 'false'}"
+          aria-controls="drawer-footer-more-menu"
+          title="更多操作（编辑、复制、导出 .md、分享海报）"
+        >
+          <span>更多</span>
+          ${FOOTER_MORE_CHEVRON_SVG}
+        </button>
+        <div class="footer-more-menu" id="drawer-footer-more-menu" role="menu"${moreOpen ? '' : ' hidden'}>
+          <button type="button" class="footer-more-item${editActive ? ' is-active' : ''}" role="menuitem" data-action="start-edit" title="${escapeHtml(opts.editTitle)}">
+            ${FOOTER_EDIT_SVG}
+            <span class="footer-more-item-label">${escapeHtml(opts.editLabel)}</span>
+          </button>
+          <button type="button" class="footer-more-item" role="menuitem" data-action="copy-markdown" title="${escapeHtml(opts.copyTitle)}">
+            ${FOOTER_COPY_SVG}
+            <span class="footer-more-item-label">复制</span>
+          </button>
+          <button type="button" class="footer-more-item" role="menuitem" data-action="export-md" title="${escapeHtml(opts.exportTitle)}">
+            ${FOOTER_EXPORT_SVG}
+            <span class="footer-more-item-label">导出 .md</span>
+          </button>
+          <button type="button" class="footer-more-item" role="menuitem" data-action="export-poster" ${this.posterGenerating ? 'disabled' : ''} title="${escapeHtml(opts.posterTitle)}">
+            ${FOOTER_POSTER_SVG}
+            <span class="footer-more-item-label">${this.posterGenerating ? '生成中…' : '分享海报'}</span>
+          </button>
+        </div>
+      </div>
+    `;
+  }
+
+  private setFooterStats(primary: string, secondary = ''): void {
+    this.footerStatsPrimary.textContent = primary;
+    this.footerStatsSecondary.textContent = secondary;
+    this.footerStatsSep.hidden = !secondary;
+    this.footerStatsSecondary.hidden = !secondary;
+    this.footerStats.title = secondary ? `${primary} · ${secondary}` : primary;
+  }
+
   private renderFooter(): void {
     const s = this.viewState;
 
     if (s.kind === 'course_note') {
       const secs = s.durationMs ? (s.durationMs / 1000).toFixed(1) : '';
-      const tokenPart = s.usage?.totalTokens ? ` · ${s.usage.totalTokens} tokens` : '';
-      this.topStats.textContent = `${s.fromHistory ? '历史缓存 · ' : ''}${s.generated ? 'AI 生成 · ' : ''}${s.note.sections.length} 个章节${secs ? ` · ${secs}s` : ''}${tokenPart}`;
+      const prefix = s.fromHistory ? '历史缓存 · ' : s.generated ? 'AI 生成 · ' : '';
+      const primary = `${prefix}${s.note.sections.length} 个章节${secs ? ` · ${secs}s` : ''}`;
+      const secondary = s.usage?.totalTokens ? `${s.usage.totalTokens} tokens` : '';
+      this.setFooterStats(primary, secondary);
       const isEditingAnySection = this.courseNoteEditingSectionIndex >= 0;
-      this.footerActions.innerHTML = `
-        <button type="button" class="btn btn-xs${isEditingAnySection ? ' btn-active' : ''}" data-action="start-edit" title="编辑当前章节内容（支持直接改写/删除正文、板书公式并保留高清截图）">${isEditingAnySection ? '编辑中' : '编辑'}</button>
-        <button type="button" class="btn btn-xs" data-action="copy-markdown" title="复制课程总结为带 B 站直跳外链的 Markdown">复制</button>
-        <button type="button" class="btn btn-xs" data-action="export-md" title="导出课程总结为完整 .md 笔记文件">导出 .md</button>
-        <button type="button" class="btn btn-xs" data-action="export-poster" ${this.posterGenerating ? 'disabled' : ''} title="生成 1080×1440 的课程总结分享海报 PNG">${this.posterGenerating ? '生成中…' : '分享海报'}</button>
-        <button type="button" class="btn btn-primary btn-xs" data-action="regenerate">重新生成</button>
-      `;
+      this.footerActions.innerHTML = this.renderFooterMoreControls({
+        editLabel: isEditingAnySection ? '编辑中' : '编辑',
+        editTitle: '编辑当前章节内容（支持直接改写/删除正文、板书公式并保留高清截图）',
+        editActive: isEditingAnySection,
+        copyTitle: '复制课程总结为带 B 站直跳外链的 Markdown',
+        exportTitle: '导出课程总结为完整 .md 笔记文件',
+        posterTitle: '生成 1080×1440 的课程总结分享海报 PNG'
+      });
       return;
     }
 
     if (s.kind === 'loading' || s.kind === 'streaming') {
+      this.footerMoreOpen = false;
       const charCount = s.kind === 'streaming' ? s.markdown.length : 0;
-      this.topStats.textContent = charCount > 0 ? `正在输出 · 已生成 ${charCount} 字` : '处理中…';
+      this.setFooterStats(charCount > 0 ? '正在输出' : '处理中…', charCount > 0 ? `已生成 ${charCount} 字` : '');
       this.footerActions.innerHTML = `
         <button type="button" class="btn btn-danger btn-xs" data-action="abort">停止生成</button>
       `;
@@ -5483,14 +5882,15 @@ export class SummaryDrawer {
 
     if (s.kind === 'done') {
       if (this.isEditingSummary) {
+        this.footerMoreOpen = false;
         if (this.isSavingEdit) {
-          this.topStats.textContent = '正在保存修改，请稍候…';
+          this.setFooterStats('正在保存修改…');
           this.footerActions.innerHTML = `
             <button type="button" class="btn btn-primary btn-xs" disabled>保存中…</button>
           `;
           return;
         }
-        this.topStats.textContent = `正在自由编辑 · 当前 ${this.editDraftMarkdown.length} 字（Ctrl+Enter 保存）`;
+        this.setFooterStats(`自由编辑 · ${this.editDraftMarkdown.length} 字`, 'Ctrl+Enter 保存');
         this.footerActions.innerHTML = `
           <button type="button" class="btn btn-xs" data-action="cancel-edit">取消</button>
           <button type="button" class="btn btn-primary btn-xs" data-action="save-edit">保存修改</button>
@@ -5499,20 +5899,22 @@ export class SummaryDrawer {
       }
 
       const secs = (s.durationMs / 1000).toFixed(1);
-      const tokenPart = s.usage?.totalTokens ? ` · ${s.usage.totalTokens} tokens` : '';
       const cacheTag = s.fromHistory ? '历史缓存 · ' : '';
-      this.topStats.textContent = `${cacheTag}${s.fromHistory ? '' : `${secs}s · `}${s.markdown.length} 字${tokenPart}`;
-      this.footerActions.innerHTML = `
-        <button type="button" class="btn btn-xs" data-action="start-edit" title="自由编辑 AI 总结正文（自动同步导图、导出与历史记录）">编辑</button>
-        <button type="button" class="btn btn-xs" data-action="copy-markdown" title="复制带 B 站直跳时间戳外链的 Markdown（适配 Obsidian/Notion）">复制</button>
-        <button type="button" class="btn btn-xs" data-action="export-md" title="下载包含 Frontmatter、外链时间戳与截帧图片的 .md 文件">导出 .md</button>
-        <button type="button" class="btn btn-xs" data-action="export-poster" ${this.posterGenerating ? 'disabled' : ''} title="生成 1080×1440 的总结海报 PNG，可直接保存或分享到社交平台">${this.posterGenerating ? '生成中…' : '分享海报'}</button>
-        <button type="button" class="btn btn-primary btn-xs" data-action="regenerate">重新生成</button>
-      `;
+      const primary = `${cacheTag}${s.fromHistory ? '' : `${secs}s · `}${s.markdown.length} 字`;
+      const secondary = s.usage?.totalTokens ? `${s.usage.totalTokens} tokens` : '';
+      this.setFooterStats(primary, secondary);
+      this.footerActions.innerHTML = this.renderFooterMoreControls({
+        editLabel: '编辑',
+        editTitle: '自由编辑 AI 总结正文（自动同步导图、导出与历史记录）',
+        copyTitle: '复制带 B 站直跳时间戳外链的 Markdown（适配 Obsidian/Notion）',
+        exportTitle: '下载包含 Frontmatter、外链时间戳与截帧图片的 .md 文件',
+        posterTitle: '生成 1080×1440 的总结海报 PNG，可直接保存或分享到社交平台'
+      });
       return;
     }
 
-    this.topStats.textContent = '快捷键 Alt + S 开关面板';
+    this.footerMoreOpen = false;
+    this.setFooterStats('Alt + S 开关面板');
     if (s.kind === 'error' && s.markdownSoFar) {
       this.footerActions.innerHTML = `
         <button type="button" class="btn btn-xs" data-action="copy-markdown">复制已生成</button>
@@ -5736,7 +6138,12 @@ export class SummaryDrawer {
     const btn = this.footerActions.querySelector<HTMLButtonElement>('button[data-action="export-poster"]');
     if (!btn) return;
     btn.disabled = this.posterGenerating;
-    btn.textContent = this.posterGenerating ? '生成中…' : '分享海报';
+    const labelEl = btn.querySelector<HTMLElement>('.footer-more-item-label');
+    if (labelEl) {
+      labelEl.textContent = this.posterGenerating ? '生成中…' : '分享海报';
+    } else {
+      btn.textContent = this.posterGenerating ? '生成中…' : '分享海报';
+    }
   }
 
   private async downloadSummaryPoster(): Promise<void> {

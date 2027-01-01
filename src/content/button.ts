@@ -123,9 +123,11 @@ export class ToolbarButtonController {
   private started = false;
   private destroyed = false;
   private onClick: () => void;
+  private onLayoutChange?: () => void;
 
-  constructor(onClick: () => void) {
+  constructor(onClick: () => void, onLayoutChange?: () => void) {
     this.onClick = onClick;
+    this.onLayoutChange = onLayoutChange;
   }
 
   public start(): void {
@@ -148,6 +150,7 @@ export class ToolbarButtonController {
           this.button.classList.remove('bili-ai-fallback-dock');
           toolbar.appendChild(this.button);
           this.attachToolbarObserver();
+          this.onLayoutChange?.();
         }
       }
     }, 1200);
@@ -191,12 +194,14 @@ export class ToolbarButtonController {
 
     const existing = document.getElementById(BUTTON_ID) as HTMLButtonElement | null;
     if (existing) {
+      const wasFallback = existing.classList.contains('bili-ai-fallback-dock');
       existing.classList.remove('bili-ai-fallback-dock');
       if (existing.parentElement !== toolbar) {
         toolbar.appendChild(existing);
       }
       this.button = existing;
       this.applyStateToElement(existing);
+      if (wasFallback) this.onLayoutChange?.();
       return;
     }
 
@@ -282,6 +287,7 @@ export class ToolbarButtonController {
     // 挂到 documentElement 而不是 #app 内部，彻底避免任何 Vue 水合冲突
     document.documentElement.appendChild(btn);
     this.button = btn;
+    this.onLayoutChange?.();
   }
 
   private createButton(): HTMLButtonElement {

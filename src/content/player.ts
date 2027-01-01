@@ -1,4 +1,5 @@
 import { canMutateBiliAppDom } from './dom-guard';
+import { isNonTimelineAppendixSection } from '../shared/course-note-model';
 import { escapeHtml } from '../shared/markdown';
 import { formatSeconds } from '../shared/time';
 import type { AbLoopState, ChapterMarker } from '../shared/types';
@@ -10,7 +11,7 @@ export interface SeekPlayerResult {
   targetSeconds: number;
 }
 
-type MediaLikeElement = HTMLElement & {
+export type MediaLikeElement = HTMLElement & {
   currentTime: number;
   duration?: number;
   ended?: boolean;
@@ -70,6 +71,54 @@ export function findActiveBiliVideoElement(): MediaLikeElement | null {
   }
 
   return fallbackCandidate;
+}
+
+/**
+ * 收集当前页面中所有正在播放的 B 站视频媒体元素（兼容多 <video>、bwp-video 及其一层 ShadowRoot）。
+ * 自动暂停提问时优先针对真正处于播放态的元素操作，避免被隐藏或已暂停的占位 <video> 误导。
+ */
+export function findPlayingBiliVideoElements(): MediaLikeElement[] {
+  const selectors = [
+    '.bpx-player-video-wrap video',
+    '#bilibili-player video',
+    '.bpx-player-video-wrap bwp-video',
+    '#bilibili-player bwp-video',
+    'video',
+    'bwp-video'
+  ];
+
+  const seen = new Set<MediaLikeElement>();
+  const primary: MediaLikeElement[] = [];
+  const secondary: MediaLikeElement[] = [];
+
+  const inspect = (node: Element, inPlayerScope: boolean) => {
+    const el = node as MediaLikeElement;
+    if (seen.has(el)) return;
+    if (typeof el.currentTime === 'number' && typeof el.pause === 'function') {
+      seen.add(el);
+      if (!el.paused && !el.ended) {
+        const rect = el.getBoundingClientRect();
+        const visible = rect.width > 0 && rect.height > 0;
+        const ready = (el.readyState ?? 0) > 0 || (Number.isFinite(el.duration) && (el.duration ?? 0) > 0);
+        if (visible && ready && inPlayerScope) {
+          primary.push(el);
+        } else if (visible || ready) {
+          secondary.push(el);
+        }
+      }
+    }
+    if (el.shadowRoot) {
+      el.shadowRoot.querySelectorAll('video, bwp-video').forEach((inner) => inspect(inner, inPlayerScope));
+    }
+  };
+
+  for (let i = 0; i < selectors.length; i++) {
+    const selector = selectors[i];
+    const inPlayerScope = i < 4;
+    document.querySelectorAll(selector).forEach((node) => inspect(node, inPlayerScope));
+  }
+
+  return primary.length > 0 ? primary : secondary;
 }
 
 /**
@@ -743,6 +792,7 @@ export class PlayerProgressMarkers {
     for (let sectionIndex = 0; sectionIndex < sections.length; sectionIndex++) {
       const section = sections[sectionIndex];
       if (section.level !== 1) continue;
+      if (isNonTimelineAppendixSection({ title: section.title || '' })) continue;
       const seconds = Number(section.time?.startSeconds);
       if (!Number.isFinite(seconds)) continue;
       number += 1;

@@ -425,6 +425,17 @@ function applyMosaicRect(
   ctx.putImageData(imgData, rx, ry);
 }
 
+function getEditorMountParent(): HTMLElement {
+  const fs = document.fullscreenElement;
+  if (fs instanceof HTMLElement) {
+    const tag = fs.tagName.toLowerCase();
+    if (tag !== 'video' && tag !== 'img' && tag !== 'canvas' && tag !== 'audio' && tag !== 'input') {
+      return fs;
+    }
+  }
+  return document.documentElement;
+}
+
 /**
  * 打开全能截图编辑器弹窗：支持裁剪、旋转、水平/垂直翻转、箭头、矩形、椭圆、画笔、荧光笔、马赛克打码、文字标注与多步撤销重做。
  */
@@ -530,12 +541,20 @@ export async function openScreenshotImageEditor(options: OpenImageEditorOptions)
   if (saveBtnEl && options.saveLabel?.trim()) {
     saveBtnEl.textContent = options.saveLabel.trim();
   }
-  document.documentElement.appendChild(host);
+  getEditorMountParent().appendChild(host);
+  const syncEditorMount = () => {
+    const targetParent = getEditorMountParent();
+    if (host.parentNode !== targetParent) {
+      targetParent.appendChild(host);
+    }
+  };
+  document.addEventListener('fullscreenchange', syncEditorMount);
   shadow.querySelector<HTMLElement>('#ie-close-btn')?.focus();
 
   const canvas = shadow.getElementById('ie-canvas') as HTMLCanvasElement;
   const ctx = canvas.getContext('2d', { willReadFrequently: true });
   if (!ctx) {
+    document.removeEventListener('fullscreenchange', syncEditorMount);
     host.remove();
     return;
   }
@@ -795,6 +814,7 @@ export async function openScreenshotImageEditor(options: OpenImageEditorOptions)
 
   const cleanup = () => {
     window.removeEventListener('keydown', onKeyDown, true);
+    document.removeEventListener('fullscreenchange', syncEditorMount);
     host.remove();
     if (previousDeepActive && previousDeepActive.isConnected) {
       try {
