@@ -118,16 +118,14 @@ try {
   const tabCheck2 = await page.evaluate(() => window.__shadow().querySelector('#tab-mindmap').classList.contains('active'));
   check('sec: trusted click on tab works', tabCheck2 === true);
 
-  // 1b 非可信 change 被拦截；真实 selectOption 正常
+  // 1b 非可信 click 分支模式菜单按钮被拦截
   const changeRes = await page.evaluate(() => {
-    const sel = window.__shadow().querySelector('#drawer-mode-select');
-    const other = Array.from(sel.options).find((o) => o.value !== sel.value);
+    const btn = window.__shadow().querySelector('#drawer-mode-menu .mode-menu-btn[data-mode-id="detailed"]');
     window.__calls.length = 0;
-    sel.value = other.value;
-    sel.dispatchEvent(new Event('change', { bubbles: true }));
-    return { modeCalls: window.__calls.filter((c) => c[0] === 'onModeChange').length, other: other.value };
+    btn?.dispatchEvent(new MouseEvent('click', { bubbles: true, composed: true }));
+    return { modeCalls: window.__calls.filter((c) => c[0] === 'onModeChange').length };
   });
-  check('sec: untrusted change on mode select does not trigger onModeChange', changeRes.modeCalls === 0);
+  check('sec: untrusted click on mode menu item does not trigger onModeChange', changeRes.modeCalls === 0);
   // 1c 非可信 input 不能改搜索/触发回调
   const inputRes = await page.evaluate(() => {
     window.__drawer.switchTab('source');
@@ -305,7 +303,8 @@ try {
     return 'armed';
   });
   void copyFail;
-  await page.locator('button[data-action="copy-markdown"]').click();
+  await page.locator('#drawer-footer-more-btn').click();
+  await page.locator('#drawer-footer-more-menu button[data-action="copy-markdown"]').click();
   await page.waitForTimeout(150);
   const toastFail = await page.evaluate(() => {
     if (window.__origExec) document.execCommand = window.__origExec;
@@ -314,7 +313,8 @@ try {
   check('copy: failure does not claim success', toastFail.includes('复制失败'), `toast=${toastFail}`);
 
   // ============ 7. 编辑保存竞态：readonly 保持、live 读取、保存后继续编辑不丢字 ============
-  await page.locator('button[data-action="start-edit"]').click();
+  await page.locator('#drawer-footer-more-btn').click();
+  await page.locator('#drawer-footer-more-menu button[data-action="start-edit"]').click();
   await page.waitForTimeout(80);
   await page.locator('#summary-editor-textarea').fill('第一版修改内容');
   await page.evaluate(() => {
@@ -365,7 +365,8 @@ try {
   check('edit-save: screenshot added during edit appears after leaving edit', savedDone.hasPendingShot === true);
 
   // ============ 8. 草稿暂存/恢复（SPA 切视频/切专题不静默丢字） ============
-  await page.locator('button[data-action="start-edit"]').click();
+  await page.locator('#drawer-footer-more-btn').click();
+  await page.locator('#drawer-footer-more-menu button[data-action="start-edit"]').click();
   await page.waitForTimeout(60);
   await page.locator('#summary-editor-textarea').fill('# 草稿A未保存\n\n切换前输入');
   await page.evaluate(() => {
@@ -478,7 +479,13 @@ try {
   // ============ 11. 海报按钮防重入 ============
   await page.evaluate(() => { window.__drawer.setState({ kind: 'done', markdown: window.__main.markdown, durationMs: 1200, modelLabel: '测试模型' }); });
   await page.waitForTimeout(60);
-  await page.locator('button[data-action="export-poster"]').click({ noWaitAfter: true });
+  await page.locator('#drawer-footer-more-btn').click();
+  const moreMenuVisible = await page.evaluate(() => {
+    const menu = window.__shadow().querySelector('#drawer-footer-more-menu');
+    return Boolean(menu && !menu.hidden && getComputedStyle(menu).display !== 'none');
+  });
+  check('footer-more: clicking 更多 opens popover menu with export-poster', moreMenuVisible);
+  await page.locator('#drawer-footer-more-menu button[data-action="export-poster"]').click({ noWaitAfter: true });
   const posterBusy = await page.evaluate(() => {
     const btn = window.__shadow().querySelector('button[data-action="export-poster"]');
     return { exists: !!btn, disabled: btn?.disabled === true, text: btn?.textContent || '' };
@@ -493,7 +500,7 @@ try {
     const notice = sh.querySelector('.summary-incomplete-notice');
     const text = notice?.textContent || '';
     const hasArticle = !!sh.querySelector('.markdown-body');
-    const hasToc = sh.querySelector('.toc-nav-bar')?.classList.contains('visible') === true;
+    const hasToc = sh.querySelectorAll('#drawer-nav-popover button[data-toc-id]').length > 0;
     window.__drawer.setState({ kind: 'done', markdown: window.__main.markdown, durationMs: 1200, modelLabel: '测试模型' });
     await new Promise((r) => setTimeout(r, 40));
     return { text, hasArticle, hasToc, goneWhenNormal: !sh.querySelector('.summary-incomplete-notice') };

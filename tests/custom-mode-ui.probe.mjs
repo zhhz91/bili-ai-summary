@@ -74,24 +74,37 @@ try {
   });
   await page.waitForTimeout(100);
 
-  await page.locator('#drawer-mode-select').hover();
-  await page.waitForTimeout(150);
+  await page.locator('#drawer-mode-btn').hover();
+  await page.waitForTimeout(180);
   const hover = await page.evaluate(() => {
     const sh = window.__shadow();
-    const guide = sh.querySelector('#drawer-mode-guide');
-    const style = getComputedStyle(guide);
-    const rows = Array.from(guide.querySelectorAll('.mode-guide-row')).map((r) => r.innerText.replace(/\s+/g, ' ').trim());
-    return { display: style.display, visibility: style.visibility, rows, text: guide.innerText };
+    const menu = sh.querySelector('#drawer-mode-menu');
+    const style = getComputedStyle(menu);
+    const items = Array.from(menu.querySelectorAll('.mode-menu-btn')).map((b) => b.innerText.replace(/\s+/g, ' ').trim());
+    const anyDetailVisible = Array.from(menu.querySelectorAll('.mode-menu-detail')).some((d) => getComputedStyle(d).visibility === 'visible');
+    const hasTip = Boolean(menu.querySelector('.mode-guide-tip'));
+    return { opacity: Number(style.opacity), visibility: style.visibility, items, anyDetailVisible, hasTip };
   });
-  check('悬停模式下拉时显示说明浮层', hover.display === 'block' && hover.visibility === 'visible', `display=${hover.display}`);
-  check('默认正常刷视频大类说明覆盖 4 种模式，且不只显示当前选项', hover.rows.length === 4 && ['深度总结', '标准总结', '省流总结', '自定义总结'].every((n) => hover.rows.some((r) => r.includes(n))), JSON.stringify(hover.rows));
-  console.log('  说明文案：', hover.rows.join(' / '));
+  check('悬停模式按钮时只显示分支模式列表（不提前展开说明、无底部提示）', hover.opacity >= 0.99 && hover.visibility === 'visible' && !hover.anyDetailVisible && !hover.hasTip, JSON.stringify(hover));
+  check('默认正常刷视频大类列出 4 种分支模式', hover.items.length === 4 && ['深度总结', '标准总结', '省流总结', '自定义总结'].every((n) => hover.items.some((r) => r.includes(n))), JSON.stringify(hover.items));
+  console.log('  分支模式：', hover.items.join(' / '));
+
+  // 下移悬停某具体模式才展开该模式的功能说明
+  await page.locator('.mode-menu-btn[data-mode-id="detailed"]').hover();
+  await page.waitForTimeout(180);
+  const detailHover = await page.evaluate(() => {
+    const sh = window.__shadow();
+    const details = Array.from(sh.querySelectorAll('.mode-menu-detail'));
+    const visible = details.filter((d) => getComputedStyle(d).visibility === 'visible');
+    return { count: visible.length, text: visible[0]?.innerText.replace(/\s+/g, ' ').trim() || '' };
+  });
+  check('下移悬停具体模式时仅展开该模式的功能说明', detailHover.count === 1 && detailHover.text.includes('深度总结'), JSON.stringify(detailHover));
 
   await page.screenshot({ path: process.argv[2] || path.join(tmpDir, 'hover.png') });
   await page.mouse.move(600, 400);
-  await page.waitForTimeout(100);
-  const hiddenAfter = await page.evaluate(() => getComputedStyle(window.__shadow().querySelector('#drawer-mode-guide')).display);
-  check('鼠标移开后说明浮层收起', hiddenAfter === 'none', `display=${hiddenAfter}`);
+  await page.waitForTimeout(420);
+  const hiddenAfter = await page.evaluate(() => getComputedStyle(window.__shadow().querySelector('#drawer-mode-menu')).visibility);
+  check('鼠标移开后分支菜单收起', hiddenAfter === 'hidden', `visibility=${hiddenAfter}`);
 
   // 真实鼠标切换大类：默认进入学习标准模式；切回正常刷视频时恢复此前选择的标准总结。
   await page.locator('[data-mode-group="study"]').click();
@@ -99,11 +112,11 @@ try {
   const studyMode = await page.evaluate(() => {
     const sh = window.__shadow();
     const root = sh.querySelector('.drawer-root');
-    const select = sh.querySelector('#drawer-mode-select');
+    const menu = sh.querySelector('#drawer-mode-menu');
     return {
       group: root?.dataset.summaryModeGroup,
-      mode: select?.value,
-      options: Array.from(select?.options || []).map((o) => [o.value, o.textContent]),
+      mode: root?.dataset.summaryMode,
+      options: Array.from(menu?.querySelectorAll('.mode-menu-btn[data-mode-id]') || []).map((b) => [b.dataset.modeId, b.textContent.trim()]),
       activeGroup: sh.querySelector('.mode-group-btn.active')?.dataset.modeGroup,
       pressed: sh.querySelector('.mode-group-btn[data-mode-group="study"]')?.getAttribute('aria-pressed'),
       calls: window.__calls.filter((c) => c[0] === 'onModeChange').map((c) => c.slice(1))
@@ -119,48 +132,64 @@ try {
     const sh = window.__shadow();
     return {
       group: sh.querySelector('.drawer-root')?.dataset.summaryModeGroup,
-      mode: sh.querySelector('#drawer-mode-select')?.value,
-      options: Array.from(sh.querySelector('#drawer-mode-select').options).map((o) => o.value),
+      mode: sh.querySelector('.drawer-root')?.dataset.summaryMode,
+      options: Array.from(sh.querySelectorAll('#drawer-mode-menu .mode-menu-btn[data-mode-id]')).map((b) => b.dataset.modeId),
       calls: window.__calls.filter((c) => c[0] === 'onModeChange').map((c) => c.slice(1))
     };
   });
   check('正常刷视频切回首回此前标准总结并保留四模式', backBrowse.group === 'browse' && backBrowse.mode === 'standard' && JSON.stringify(backBrowse.options) === JSON.stringify(['detailed', 'standard', 'brief', 'custom']), JSON.stringify(backBrowse));
   check('切回正常刷视频仍由真实点击触发回调', JSON.stringify(backBrowse.calls.at(-1)) === JSON.stringify(['standard', 'browse']), JSON.stringify(backBrowse.calls));
 
-  // 原生 select 必须用真实鼠标/键盘：Playwright selectOption 派发的是非可信事件，会被扩展的 Shadow DOM 安全门正确拦截。
-  await page.locator('#drawer-mode-select').click();
-  await page.keyboard.press('Home');
-  for (let i = 0; i < 3; i += 1) await page.keyboard.press('ArrowDown');
-  await page.keyboard.press('Enter');
+  // 先验证空列表状态：点击自定义不弹确认框、不触发 onModeChange，而是展示空状态与「去设置制作模板」按钮
+  await page.locator('#drawer-mode-btn').click();
   await page.waitForTimeout(120);
-  const custom = await page.evaluate(() => {
+  const callsBeforeCustom = await page.evaluate(() => window.__calls.filter((c) => c[0] === 'onModeChange').length);
+  await page.locator('.mode-menu-btn[data-mode-id="custom"]').click();
+  await page.waitForTimeout(120);
+  const emptyCustom = await page.evaluate(() => {
+    const sh = window.__shadow();
+    const bar = sh.querySelector('#drawer-custom-template-bar');
+    return {
+      hidden: bar.hidden,
+      btnCount: bar.querySelectorAll('[data-custom-preset-id]').length,
+      hasManageBtn: Boolean(bar.querySelector('[data-custom-bar-action="manage"]')),
+      callsAfter: window.__calls.filter((c) => c[0] === 'onModeChange').length,
+      text: bar.innerText
+    };
+  });
+  check('未建模板时选自定义只展开模板栏（不提前触发生成）并显示去设置制作按钮', emptyCustom.hidden === false && emptyCustom.btnCount === 0 && emptyCustom.hasManageBtn && emptyCustom.callsAfter === callsBeforeCustom, JSON.stringify(emptyCustom));
+
+  // 注入用户自行创建的 2 个模板后再点选，验证只展示用户模板且点击才触发对应模板回调
+  await page.evaluate(() => {
+    window.__d.setCustomTemplates([
+      { id: 'tpl_eli5', label: '通俗拆解', shortDesc: '用生活比喻讲清技术原理', prompt: '用比喻总结', createdAt: 1, updatedAt: 1 },
+      { id: 'tpl_pit', label: '避坑清单', shortDesc: '重点标出踩坑点与排查办法', prompt: '列出避坑点', createdAt: 2, updatedAt: 2 }
+    ], 'tpl_eli5');
+  });
+  await page.waitForTimeout(100);
+  const userTpls = await page.evaluate(() => {
     const sh = window.__shadow();
     const bar = sh.querySelector('#drawer-custom-template-bar');
     const buttons = Array.from(bar.querySelectorAll('[data-custom-preset-id]'));
     return {
-      hidden: bar.hidden,
-      mode: window.__d.getMode?.() || window.__calls.filter((c) => c[0] === 'onModeChange').at(-1)?.[1],
-      btnCount: buttons.length,
       labels: buttons.map((b) => b.innerText.trim()),
-      activeId: buttons.find((b) => b.classList.contains('active'))?.dataset.customPresetId,
       desc: sh.querySelector('#drawer-custom-preset-desc').innerText
     };
   });
-  check('选中自定义后立即显示模板选项栏', custom.hidden === false && custom.btnCount === 4, JSON.stringify(custom.labels));
-  check('默认高亮「我的提示词」并显示说明', custom.activeId === 'mine' && custom.desc.includes('我的提示词：'), custom.desc);
+  check('模板栏仅展示用户自行创建的模板（无内置预设）', JSON.stringify(userTpls.labels) === JSON.stringify(['通俗拆解', '避坑清单']), JSON.stringify(userTpls));
 
-  await page.locator('[data-custom-preset-id="study"]').click();
+  await page.locator('[data-custom-preset-id="tpl_pit"]').click();
   await page.waitForTimeout(100);
-  const study = await page.evaluate(() => {
+  const picked = await page.evaluate(() => {
     const sh = window.__shadow();
     return {
       calls: window.__calls.filter((c) => c[0] === 'onCustomPromptPresetChange'),
       activeId: sh.querySelector('.custom-preset-btn.active')?.dataset.customPresetId,
       desc: sh.querySelector('#drawer-custom-preset-desc').innerText,
-      checked: sh.querySelector('[data-custom-preset-id="study"]')?.getAttribute('aria-checked')
+      checked: sh.querySelector('[data-custom-preset-id="tpl_pit"]')?.getAttribute('aria-checked')
     };
   });
-  check('真实点击「学习提纲」触发回调并更新高亮/说明', study.calls.length === 1 && study.calls[0][1] === 'study' && study.activeId === 'study' && study.checked === 'true' && study.desc.includes('教材'), JSON.stringify(study));
+  check('真实点击用户模板「避坑清单」才触发回调并更新高亮/说明', picked.calls.length === 1 && picked.calls[0][1] === 'tpl_pit' && picked.activeId === 'tpl_pit' && picked.checked === 'true' && picked.desc.includes('踩坑点'), JSON.stringify(picked));
   await page.screenshot({ path: process.argv[3] || path.join(tmpDir, 'custom.png') });
   check('无非预期页面异常', errors.length === 0, errors.join('; '));
 } finally {

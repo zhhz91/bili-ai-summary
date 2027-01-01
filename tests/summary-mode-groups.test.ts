@@ -161,7 +161,18 @@ describe('历史模式标记与缓存命名空间', () => {
     expect(formatDefaultModeSummary('browse', 'detailed')).toBe('正常刷视频模式 · 深度总结');
     expect(formatDefaultModeSummary('study', 'classroom')).toBe('学习模式 · 标准模式');
     expect(formatDefaultModeSummary('study', 'custom', 'mine')).toBe('学习模式 · 自定义模式');
-    expect(formatDefaultModeSummary('study', 'custom', 'study')).toBe('学习模式 · 自定义模式（学习提纲）');
+    expect(
+      formatDefaultModeSummary('study', 'custom', 'tpl_review', [
+        {
+          id: 'tpl_review',
+          label: '我的复习模板',
+          shortDesc: '复习要点',
+          prompt: '提炼复习要点',
+          createdAt: 1,
+          updatedAt: 1
+        }
+      ])
+    ).toBe('学习模式 · 自定义模式（我的复习模板）');
   });
 
   it('resolveDefaultModeSyncAction：无变化不动作、抽屉关闭/空闲立即同步、阅读中或生成中延后至下个视频', () => {

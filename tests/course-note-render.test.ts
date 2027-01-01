@@ -369,4 +369,36 @@ describe('课程总结 KaTeX 字体注入与公式排版', () => {
     expect(html).toContain('<span class="cn-outline-time">12:00</span>');
     expect(html).toContain('<span class="cn-outline-no">1.</span>');
   });
+
+  it('历史缓存中「评论区勘误 / 课代表补充」若误带 00:00 时间范围，大纲与章节卡片均隐藏该误导时间戳', () => {
+    const note: CourseNote = {
+      title: '测试视频',
+      bvid: 'BV1test',
+      cid: 2,
+      sections: [
+        {
+          title: 'Orca 是什么',
+          level: 1,
+          time: { start: '00:00', end: '02:41', startSeconds: 0, endSeconds: 161 },
+          blocks: []
+        },
+        {
+          title: '评论区勘误 / 课代表补充',
+          level: 1,
+          time: { start: '00:00', end: '11:40', startSeconds: 0, endSeconds: 700 },
+          blocks: []
+        }
+      ]
+    };
+
+    const bodyHtml = renderCourseNoteHtml(note);
+    expect(bodyHtml).toContain('data-cn-section="0" data-cn-level="1" data-cn-start="0" data-cn-end="161"');
+    expect(bodyHtml).toContain('data-cn-section="1" data-cn-level="1" data-cn-start="" data-cn-end=""');
+    expect(bodyHtml).toContain('00:00 ~ 02:41');
+    expect(bodyHtml).not.toContain('00:00 ~ 11:40');
+
+    const outlineHtml = renderCourseNoteOutlineListHtml(note);
+    expect(outlineHtml).toContain('<span class="cn-outline-text">Orca 是什么</span><span class="cn-outline-time">00:00</span>');
+    expect(outlineHtml).toContain('<span class="cn-outline-text">评论区勘误 / 课代表补充</span></button>');
+  });
 });

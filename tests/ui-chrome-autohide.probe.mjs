@@ -140,16 +140,21 @@ try {
       const peek = sh.querySelector('#drawer-chrome-peek');
       const hideBtn = sh.querySelector('#drawer-chrome-hide-btn');
       const zone = sh.querySelector('#drawer-chrome-reveal-zone');
-      const tocBar = sh.querySelector('#drawer-toc-bar');
       const tocTop = sh.querySelector('#drawer-toc-top');
-      const editBtn = sh.querySelector('#drawer-footer-actions [data-action="start-edit"]');
-      const stats = sh.querySelector('#drawer-top-stats');
+      const regenBtn = sh.querySelector('#drawer-footer-actions [data-action="regenerate"]');
+      const moreBtn = sh.querySelector('#drawer-footer-more-btn');
+      const tabsWrap = sh.querySelector('.footer-tab-group');
+      const footer = sh.querySelector('.drawer-footer');
+      const themeBtn = sh.querySelector('#drawer-theme-btn');
+      const stats = sh.querySelector('#drawer-footer-stats');
       const metaBar = sh.querySelector('#drawer-meta-bar');
       const rect = chrome.getBoundingClientRect();
       const rootRect = root.getBoundingClientRect();
-      const barRect = tocBar.getBoundingClientRect();
       const topRect = tocTop.getBoundingClientRect();
-      const editRect = editBtn ? editBtn.getBoundingClientRect() : null;
+      const regenRect = regenBtn ? regenBtn.getBoundingClientRect() : null;
+      const moreRect = moreBtn ? moreBtn.getBoundingClientRect() : null;
+      const tabsRect = tabsWrap ? tabsWrap.getBoundingClientRect() : null;
+      const footerRect = footer ? footer.getBoundingClientRect() : null;
       const statsRect = stats.getBoundingClientRect();
       const peekRect = peek.getBoundingClientRect();
       const hideRect = hideBtn.getBoundingClientRect();
@@ -171,8 +176,8 @@ try {
         paddingTop: Math.round(parseFloat(getComputedStyle(body).paddingTop) * 10) / 10,
         activeId: sh.activeElement?.id || '',
         tocOpen: sh.querySelector('#drawer-nav-popover').classList.contains('open'),
-        tocVisible: sh.querySelector('#drawer-toc-bar').classList.contains('visible'),
-        tocCount: sh.querySelectorAll('#drawer-toc-chips button[data-toc-id]').length,
+        tocVisible: Boolean(sh.querySelector('#drawer-nav-ear') && getComputedStyle(sh.querySelector('#drawer-nav-ear')).display !== 'none'),
+        tocCount: sh.querySelectorAll('#drawer-nav-popover button[data-toc-id]').length,
         peekBg: getComputedStyle(peek).backgroundColor,
         peekColor: getComputedStyle(peek).color,
         peekLabel: peek.textContent?.trim() || '',
@@ -188,28 +193,39 @@ try {
         rootLeft: Math.round(rootRect.left * 10) / 10,
         rootRight: Math.round(rootRect.right * 10) / 10,
         chromeWidth: Math.round(rect.width * 10) / 10,
-        barRight: Math.round(barRect.right * 10) / 10,
         topRight: Math.round(topRect.right * 10) / 10,
         topText: tocTop.textContent?.trim() || '',
+        topAriaLabel: tocTop.getAttribute('aria-label') || '',
         topWidth: Math.round(topRect.width * 10) / 10,
+        topHeight: Math.round(topRect.height * 10) / 10,
         topLeft: Math.round(topRect.left * 10) / 10,
         topTop: Math.round(topRect.top * 10) / 10,
         topBottom: Math.round(topRect.bottom * 10) / 10,
         topInFooter: Boolean(tocTop.closest('.drawer-footer')),
         topInTocBar: Boolean(tocTop.closest('#drawer-toc-bar')),
         topVisible: topRect.width > 0 && topRect.height > 0 && getComputedStyle(tocTop).display !== 'none' && getComputedStyle(tocTop).visibility !== 'hidden' && getComputedStyle(tocTop).pointerEvents !== 'none',
-        editLeft: editRect ? Math.round(editRect.left * 10) / 10 : null,
-        editTop: editRect ? Math.round(editRect.top * 10) / 10 : null,
-        editBottom: editRect ? Math.round(editRect.bottom * 10) / 10 : null,
+        tabsInFooter: Boolean(tabsWrap && tabsWrap.closest('.drawer-footer') && sh.querySelectorAll('.control-bar .tab-group').length === 0),
+        tabsRight: tabsRect ? Math.round(tabsRect.right * 10) / 10 : null,
+        hasThemeBtn: Boolean(themeBtn),
+        footerHeight: footerRect ? Math.round(footerRect.height * 10) / 10 : 0,
+        regenLeft: regenRect ? Math.round(regenRect.left * 10) / 10 : null,
+        regenTop: regenRect ? Math.round(regenRect.top * 10) / 10 : null,
+        regenBottom: regenRect ? Math.round(regenRect.bottom * 10) / 10 : null,
+        moreLeft: moreRect ? Math.round(moreRect.left * 10) / 10 : null,
+        moreRight: moreRect ? Math.round(moreRect.right * 10) / 10 : null,
+        moreTop: moreRect ? Math.round(moreRect.top * 10) / 10 : null,
         topBg: getComputedStyle(tocTop).backgroundColor,
         topColor: getComputedStyle(tocTop).color,
-        statsText: stats.textContent?.trim() || '',
-        statsInControlBar: Boolean(stats.closest('.control-bar')),
+        statsText: stats ? stats.textContent?.trim() || '' : '',
+        statsInFooter: Boolean(stats && stats.closest('.drawer-footer')),
+        controlBarCount: sh.querySelectorAll('.control-bar').length,
         statsVisible: statsRect.width > 0 && statsRect.height > 0 && getComputedStyle(stats).display !== 'none' && getComputedStyle(stats).visibility !== 'hidden',
         statsLeft: Math.round(statsRect.left * 10) / 10,
         statsRight: Math.round(statsRect.right * 10) / 10,
         statsTop: Math.round(statsRect.top * 10) / 10,
         statsBottom: Math.round(statsRect.bottom * 10) / 10,
+        footerTop: footerRect ? Math.round(footerRect.top * 10) / 10 : 0,
+        footerBottom: footerRect ? Math.round(footerRect.bottom * 10) / 10 : 0,
         modeBarTop: Math.round(sh.querySelector('#drawer-summary-mode-bar').getBoundingClientRect().top * 10) / 10,
         footerStatsCount: sh.querySelectorAll('#drawer-footer-stats, .footer-stats').length,
         metaBadgeCount: metaBar.querySelectorAll('.meta-badges, .pill').length,
@@ -238,19 +254,19 @@ try {
   );
   check('toc: 长笔记生成多节目录', initial.tocVisible && initial.tocCount >= 6, `count=${initial.tocCount}`);
   check(
-    'toc: 回顶按钮带明确文字、实心品牌底色与足够点击面积',
-    initial.topText === '回到顶部' && initial.topWidth >= 68 && initial.topBg === 'rgb(251, 114, 153)' && initial.topColor === 'rgb(255, 255, 255)',
-    JSON.stringify({ text: initial.topText, width: initial.topWidth, bg: initial.topBg, color: initial.topColor })
+    'toc: 回顶图标按钮含无障碍标签且点击面积达标',
+    initial.topAriaLabel === '回到顶部' && initial.topWidth >= 24 && initial.topHeight >= 24 && initial.topInFooter,
+    JSON.stringify({ ariaLabel: initial.topAriaLabel, width: initial.topWidth, height: initial.topHeight, inFooter: initial.topInFooter })
   );
   check(
-    'top-button: 回到顶部已移到大类模式选择上方之外、底栏编辑按钮左侧（顶部隐藏不影响它）',
-    initial.topInFooter && !initial.topInTocBar && initial.editLeft !== null && initial.topLeft >= initial.rootLeft && initial.topLeft < initial.editLeft && Math.abs(initial.topTop - initial.editTop) <= 2 && Math.abs(initial.topBottom - initial.editBottom) <= 2,
-    JSON.stringify({ inFooter: initial.topInFooter, inToc: initial.topInTocBar, top: [initial.topLeft, initial.topRight], editLeft: initial.editLeft, y: [initial.topTop, initial.topBottom, initial.editTop, initial.editBottom] })
+    'footer-scheme-a: 视图标签已移到底栏左侧、暗色按钮已移除，单行排列回顶/重新生成/更多',
+    initial.topInFooter && !initial.topInTocBar && initial.tabsInFooter && !initial.hasThemeBtn && initial.footerHeight <= 48 && initial.tabsRight !== null && initial.regenLeft !== null && initial.moreLeft !== null && initial.topLeft >= initial.tabsRight - 1 && initial.topLeft < initial.regenLeft && initial.regenLeft < initial.moreLeft && initial.moreRight <= initial.rootRight + 1 && Math.abs(initial.topTop - initial.regenTop) <= 2 && Math.abs(initial.topBottom - initial.regenBottom) <= 2,
+    JSON.stringify({ inFooter: initial.topInFooter, tabsInFooter: initial.tabsInFooter, hasThemeBtn: initial.hasThemeBtn, footerH: initial.footerHeight, tabsRight: initial.tabsRight, top: [initial.topLeft, initial.topRight], regenLeft: initial.regenLeft, more: [initial.moreLeft, initial.moreRight], rootRight: initial.rootRight })
   );
   check(
-    'usage: 字数与 token 已移到模式选择上方的一级控制条中，底部不再保留字数 token 行',
-    initial.statsInControlBar && initial.statsVisible && /\d+\s*字/.test(initial.statsText) && /3600 tokens/.test(initial.statsText) && initial.footerStatsCount === 0 && initial.statsBottom <= initial.modeBarTop + 0.5,
-    JSON.stringify({ text: initial.statsText, inControlBar: initial.statsInControlBar, footerStats: initial.footerStatsCount, statsBottom: initial.statsBottom, modeBarTop: initial.modeBarTop })
+    'usage: 顶部控制条已移除，字数与 token 已移至底栏中间不重叠',
+    initial.statsInFooter && initial.controlBarCount === 0 && initial.statsVisible && /\d+\s*字/.test(initial.statsText) && /3600 tokens/.test(initial.statsText) && initial.footerStatsCount === 1 && initial.statsLeft >= initial.tabsRight - 1 && initial.statsRight <= initial.topLeft + 1 && initial.statsTop >= initial.footerTop && initial.statsBottom <= initial.footerBottom + 0.5,
+    JSON.stringify({ text: initial.statsText, inFooter: initial.statsInFooter, controlBarCount: initial.controlBarCount, tabsRight: initial.tabsRight, stats: [initial.statsLeft, initial.statsRight], topLeft: initial.topLeft, footerY: [initial.footerTop, initial.footerBottom] })
   );
   check(
     'meta: 普通视频标题栏不再显示字幕来源/UP主/时长等辅助徽章行',
@@ -419,9 +435,9 @@ try {
     JSON.stringify({ manual: manualTop.manualHidden, collapsed: manualTop.collapsed, active: manualTop.activeId, label: manualTop.peekLabel, pressed: manualTop.peekPressed, zone: manualTop.zoneDisplay })
   );
   check(
-    'manual-hide: 主动固定隐藏顶部栏后，底栏回到顶部按钮仍然可见且在编辑按钮左侧',
-    manualTop.topVisible && manualTop.topInFooter && manualTop.topLeft < manualTop.editLeft && manualTop.topLeft >= manualTop.rootLeft && manualTop.topBottom <= 900,
-    JSON.stringify({ visible: manualTop.topVisible, top: [manualTop.topLeft, manualTop.topTop, manualTop.topRight, manualTop.topBottom], editLeft: manualTop.editLeft })
+    'manual-hide: 主动固定隐藏顶部栏后，底栏回到顶部按钮仍然可见且在重新生成按钮左侧',
+    manualTop.topVisible && manualTop.topInFooter && manualTop.topLeft < manualTop.regenLeft && manualTop.topLeft >= manualTop.rootLeft && manualTop.topBottom <= 900,
+    JSON.stringify({ visible: manualTop.topVisible, top: [manualTop.topLeft, manualTop.topTop, manualTop.topRight, manualTop.topBottom], regenLeft: manualTop.regenLeft })
   );
   await shot('06-width440-manual-hidden.png');
 
@@ -621,9 +637,9 @@ try {
   await wait(400);
   const narrow = await metrics();
   check(
-    'narrow: 360px 抽屉下顶部工具区与统计不横向溢出，底栏回顶按钮仍完整可点并位于编辑左侧',
-    !narrow.collapsed && narrow.chromeHeight > 140 && narrow.chromeWidth <= 361 && narrow.barRight <= narrow.rootRight + 1 && narrow.topInFooter && narrow.topVisible && narrow.topLeft >= narrow.rootLeft && narrow.topRight <= narrow.rootRight + 1 && narrow.topLeft < narrow.editLeft && narrow.statsInControlBar && narrow.statsVisible && narrow.statsLeft >= narrow.rootLeft - 1 && narrow.statsRight <= narrow.rootRight + 1 && narrow.statsBottom <= narrow.modeBarTop + 0.5 && narrow.hideBtnLeft >= narrow.rootLeft && narrow.hideBtnRight <= narrow.rootRight,
-    JSON.stringify({ root: [narrow.rootLeft, narrow.rootRight], chromeWidth: narrow.chromeWidth, top: [narrow.topLeft, narrow.topRight], editLeft: narrow.editLeft, stats: [narrow.statsLeft, narrow.statsRight, narrow.statsBottom], modeBarTop: narrow.modeBarTop, hideBtn: [narrow.hideBtnLeft, narrow.hideBtnRight] })
+    'narrow: 360px 抽屉下顶部工具区不横向溢出，底栏单行不换行且无溢出（窄屏自动隐藏统计）',
+    !narrow.collapsed && narrow.chromeHeight > 140 && narrow.chromeWidth <= 361 && narrow.topInFooter && narrow.tabsInFooter && !narrow.hasThemeBtn && narrow.controlBarCount === 0 && !narrow.statsVisible && narrow.footerHeight <= 48 && narrow.topVisible && narrow.topLeft >= narrow.tabsRight - 1 && narrow.topRight <= narrow.rootRight + 1 && narrow.topLeft < narrow.regenLeft && narrow.regenLeft < narrow.moreLeft && narrow.moreRight <= narrow.rootRight + 1 && narrow.hideBtnLeft >= narrow.rootLeft && narrow.hideBtnRight <= narrow.rootRight,
+    JSON.stringify({ root: [narrow.rootLeft, narrow.rootRight], chromeWidth: narrow.chromeWidth, footerH: narrow.footerHeight, statsVisible: narrow.statsVisible, tabsRight: narrow.tabsRight, top: [narrow.topLeft, narrow.topRight], regenLeft: narrow.regenLeft, more: [narrow.moreLeft, narrow.moreRight], hideBtn: [narrow.hideBtnLeft, narrow.hideBtnRight] })
   );
   await page.locator('#drawer-chrome-hide-btn').click();
   await wait(450);

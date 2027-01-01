@@ -8,9 +8,11 @@ import {
   deleteCourseNoteSection,
   ensureCourseNoteVideoFrames,
   extractReadableHistoryMarkdown,
+  findActiveCourseNoteSectionIndex,
   formatCourseNoteTime,
   insertCourseNoteVideoFrameByTimestamp,
   isLegacyMarkdownClassroomNote,
+  isNonTimelineAppendixSection,
   locateCourseNoteFrameSlot,
   normalizeCourseNote,
   parseCourseNoteReply,
@@ -20,6 +22,7 @@ import {
   sanitizeCourseNoteImageSrc,
   serializeCourseNoteChildren,
   setCourseNoteVideoFrame,
+  shouldDisplayCourseNoteSectionTime,
   stripCourseNoteEmbeddedImages,
   toggleCourseNoteSaved,
   updateCourseNoteSection
@@ -787,5 +790,102 @@ describe('课程总结数据模型（AI 模板）', () => {
     if (blocks[3].type === 'paragraph') {
       expect(serializeCourseNoteChildren(blocks[3].children)).toBe('追加总结要点');
     }
+  });
+
+  it('findActiveCourseNoteSectionIndex 与时间线附录防护：末尾 00:00 勘误章节不会劫持跟随播放', () => {
+    // 复现真实历史缓存场景：第 8 节「评论区勘误 / 课代表补充」被旧模型误标为 00:00 ~ 12:00
+    const cachedSections = [
+      { title: 'Orca 是什么：ADE 与编排', level: 1, time: { start: '00:00', end: '02:41', startSeconds: 0, endSeconds: 161 } },
+      { title: '终端：为什么 Agent 从黑框框里长出来', level: 1, time: { start: '02:41', end: '03:54', startSeconds: 161, endSeconds: 234 } },
+      { title: '换人接着干：交接 (Handoff)', level: 1, time: { start: '03:54', end: '05:30', startSeconds: 234, endSeconds: 330 } },
+      { title: '像开发者一样开工：拆活、副本、测试、合并', level: 1, time: { start: '05:30', end: '07:22', startSeconds: 330, endSeconds: 442 } },
+      { title: 'Bot：把每天要盯的事交出去', level: 1, time: { start: '07:22', end: '08:52', startSeconds: 442, endSeconds: 532 } },
+      { title: '另一台电脑与手机远程', level: 1, time: { start: '08:53', end: '10:55', startSeconds: 533, endSeconds: 655 } },
+      { title: '要不要装：适用人群与一句话总结', level: 1, time: { start: '10:55', end: '11:40', startSeconds: 655, endSeconds: 700 } },
+      { title: '评论区勘误 / 课代表补充', level: 1, time: { start: '00:00', end: '11:40', startSeconds: 0, endSeconds: 700 } }
+    ];
+
+    expect(findActiveCourseNoteSectionIndex(cachedSections, 0)).toBe(0);
+    expect(findActiveCourseNoteSectionIndex(cachedSections, 450)).toBe(4);
+    // 落在 08:52~08:53 区间空隙时返回 -1（保持原激活节），绝不跳到第 8 节
+    expect(findActiveCourseNoteSectionIndex(cachedSections, 532.5)).toBe(-1);
+    expect(findActiveCourseNoteSectionIndex(cachedSections, 533)).toBe(5);
+    expect(findActiveCourseNoteSectionIndex(cachedSections, 680)).toBe(6);
+
+    // 即使末尾章节标题不命中附录正则，覆盖全片的宽区间也绝不能抢走窄区间教学章节
+    const overlappingSections = [
+      { title: '第一章', level: 1, time: { start: '00:00', end: '05:00', startSeconds: 0, endSeconds: 300 } },
+      { title: '第一节子概念', level: 2, time: { start: '01:00', end: '02:00', startSeconds: 60, endSeconds: 120 } },
+      { title: '广告 / 恰饭片段提醒', level: 1, time: { start: '00:00', end: '06:00', startSeconds: 0, endSeconds: 360 } },
+      { title: '全文补充说明', level: 1, time: { start: '00:00', end: '06:00', startSeconds: 0, endSeconds: 360 } }
+    ];
+    expect(findActiveCourseNoteSectionIndex(overlappingSections, 30)).toBe(0);
+    expect(findActiveCourseNoteSectionIndex(overlappingSections, 90)).toBe(1);
+    // 同区间重叠时层级更深（level=2）优先；同区间同层级时靠前索引优先
+    expect(
+      findActiveCourseNoteSectionIndex(
+        [
+          { title: '父节', level: 1, time: { start: '00:00', end: '02:00', startSeconds: 0, endSeconds: 120 } },
+          { title: '子节', level: 2, time: { start: '00:00', end: '02:00', startSeconds: 0, endSeconds: 120 } }
+        ],
+        10
+      )
+    ).toBe(1);
+    expect(
+      findActiveCourseNoteSectionIndex(
+        [
+          { title: '首节', level: 1, time: { start: '00:00', end: '02:00', startSeconds: 0, endSeconds: 120 } },
+          { title: '末尾重复', level: 1, time: { start: '00:00', end: '02:00', startSeconds: 0, endSeconds: 120 } }
+        ],
+        10
+      )
+    ).toBe(0);
+
+    // 仅存在广告区间（无重叠正片教学节）时允许跟随广告节
+    expect(
+      findActiveCourseNoteSectionIndex(
+        [
+          { title: '第一章', level: 1, time: { start: '00:00', end: '02:00', startSeconds: 0, endSeconds: 120 } },
+          { title: '广告 / 恰饭片段提醒', level: 1, time: { start: '02:00', end: '02:45', startSeconds: 120, endSeconds: 165 } }
+        ],
+        130
+      )
+    ).toBe(1);
+
+    // fresh AI 回复自动剥离非时间线附录的 time；本地历史读取保留非零手动时间但隐藏 00:00 误标展示
+    const fresh = parseCourseNoteReply(
+      JSON.stringify({
+        title: '测试课程',
+        sections: [
+          { title: '正片第一章', level: 1, time: { start: '00:00', end: '02:00' }, blocks: [] },
+          { title: '评论区勘误 / 课代表补充', level: 1, time: { start: '00:00', end: '05:00' }, blocks: [] },
+          { title: '画面文字核对（本地 OCR）', level: 1, time: { start: '00:00', end: '05:00' }, blocks: [] },
+          { title: '广告 / 恰饭片段提醒', level: 1, time: { start: '03:00', end: '03:40' }, blocks: [] }
+        ]
+      })
+    );
+    expect(fresh.ok).toBe(true);
+    if (!fresh.ok) return;
+    expect(fresh.note.sections[0].time?.startSeconds).toBe(0);
+    expect(fresh.note.sections[1].time).toBeUndefined();
+    expect(fresh.note.sections[2].time).toBeUndefined();
+    expect(fresh.note.sections[3].time?.startSeconds).toBe(180);
+
+    // isNonTimelineAppendixSection & shouldDisplayCourseNoteSectionTime
+    expect(isNonTimelineAppendixSection(cachedSections[7])).toBe(true);
+    expect(shouldDisplayCourseNoteSectionTime(cachedSections[0])).toBe(true);
+    expect(shouldDisplayCourseNoteSectionTime(cachedSections[7])).toBe(false);
+    expect(
+      shouldDisplayCourseNoteSectionTime({
+        title: '评论区勘误 / 课代表补充',
+        time: { start: '05:10', end: '05:30', startSeconds: 310, endSeconds: 330 }
+      })
+    ).toBe(true);
+
+    // courseNoteToMarkdown 也跳过历史遗留的勘误 00:00 时间戳
+    const md = courseNoteToMarkdown({ title: '测试', bvid: 'BV1', cid: 1, sections: cachedSections.map((s) => ({ ...s, blocks: [] })) });
+    expect(md).toContain('## Orca 是什么：ADE 与编排 [00:00-02:41]');
+    expect(md).toContain('## 评论区勘误 / 课代表补充');
+    expect(md).not.toContain('评论区勘误 / 课代表补充 [00:00-');
   });
 });
